@@ -1,0 +1,10 @@
+sample,recognisable,skin_colors,face_colors,face_darkest,face_span,face_asymmetry,face_edge_density,torso_colors,torso_edge_density,torso_span,eye_structure
+mario,yes,33,12,0.00,1.00,0.12,0.64,11,0.24,0.72,independent
+spiderman,yes,103,15,0.00,0.83,0.03,0.32,33,0.15,0.33,independent
+kakashi,yes,155,28,0.00,0.98,0.50,0.35,14,0.19,0.53,independent
+itachi,yes,49,20,0.02,0.70,0.38,0.32,13,0.31,0.79,independent
+luffy,yes,86,22,0.04,0.87,0.12,0.38,25,0.27,0.68,independent
+naruto,yes,33,8,0.10,0.79,0.00,0.34,10,0.14,0.62,mirrored
+homer,yes,109,17,0.21,0.76,0.16,0.22,23,0.24,0.68,independent
+mrbeast,no,89,34,0.33,0.63,0.94,0.35,18,0.09,0.68,independent
+anime_image2,no,19,11,0.36,0.58,0.28,0.42,5,0.27,0.38,translated_copy
