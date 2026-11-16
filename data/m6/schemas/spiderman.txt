@@ -1,0 +1,8 @@
+# Spider-Man — 漫威，彼得·帕克经典红蓝战衣
+headwear   full_mask           #C8102E
+face       mask_eyes           #FFFFFF  frame:#111111  shape:teardrop
+bodysplit  upper:#C8102E       lower:#1D4F91
+allover    web_net             #6E1020
+marks      spider              #111111  where:torso_front  size:small
+hands      gloves              #C8102E
+feet       boots               #C8102E

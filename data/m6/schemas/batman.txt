@@ -1,0 +1,10 @@
+# Batman — DC，无装甲版
+headwear   cowl                #2B2F36   ears:pointed
+face       mask_eyes           #FFFFFF   frame:none   shape:slit
+top        bodysuit            #2B2F36
+outer      cape                #16181C   covers:back+shoulders
+marks      bat                 #111111   where:torso_front   size:wide
+waist      utility_belt        #D4A32A
+hands      gauntlets           #2B2F36
+bottom     bodysuit            #2B2F36
+feet       boots               #16181C

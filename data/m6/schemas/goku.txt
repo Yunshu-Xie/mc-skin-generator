@@ -1,0 +1,8 @@
+# Son Goku — 《龙珠》，龟仙流道服
+skin       #F0C090
+hair       spiky               #141414
+top        gi_wrap             #E8701A   inner:#2A52BE
+waist      sash                #2A52BE
+bottom     gi_pants            #E8701A
+marks      kanji_circle        #2A52BE  where:torso_front  glyph:turtle
+feet       boots               #2A52BE   trim:#FFFFFF

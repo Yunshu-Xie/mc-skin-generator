@@ -1,0 +1,6 @@
+# Pikachu — 《宝可梦》  ※ 非人形，见 VOCABULARY.md 的 F 类缺口
+body       all                 #F5D300
+marks      cheeks              #E04040   where:head_front   shape:circle
+marks      ear_tips            #2A2A2A   where:head_overlay
+marks      back_stripes        #8A6A20   where:torso_back
+appendage  tail                #F5D300   ※ 皮肤贴图无尾部 UV

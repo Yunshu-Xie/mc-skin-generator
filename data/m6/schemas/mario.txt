@@ -1,0 +1,10 @@
+# Mario — 任天堂《超级马里奥》
+skin       #F0C090
+hair       short               #4A2410
+headwear   cap                 #E52521   emblem:M/#FFFFFF
+face       mustache            #4A2410
+face       nose_prominent      skin
+top        shirt_long          #E52521
+outer      overalls            #2A52BE   buttons:#F8D000
+hands      gloves              #FFFFFF
+feet       boots               #6B3410

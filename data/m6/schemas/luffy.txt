@@ -1,0 +1,9 @@
+# Monkey D. Luffy — 《海贼王》，两年后红马甲造型
+skin       #E8B48A
+hair       short               #1A1A1A
+headwear   brimmed_hat         #D4A24C   band:#B71C1C
+face       scar                #C47A5A   where:under_left_eye   intentional_asymmetry
+top        open_vest           #C1272D   inner:skin   buttons:#E8B84B
+waist      sash                #E8B84B
+bottom     shorts              #2B5F9E
+feet       sandals             #5A3A1A

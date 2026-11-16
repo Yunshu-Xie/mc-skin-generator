@@ -1,0 +1,6 @@
+# Homer Simpson — 《辛普森一家》
+skin       #FFD90F
+hair       bald_curls          #3A3A3A   curls:2  fringe:side
+top        shirt_short         #FFFFFF
+bottom     pants               #4A6FA5
+feet       shoes               #3F4348
