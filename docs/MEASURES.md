@@ -1,4 +1,8 @@
-# 参考样本测量
+# 参考样本测量 —— 否定结果
+
+> **结论先行：这套指标与人评还原度无关。** 见 `docs/STUDY_N48.md`：
+> 12 个指标对 48 个人评样本的 Spearman 相关全部 |ρ| ≤ 0.22，无一通过校正。
+> 本文件保留作为该否定结果的记录，**不应作为设计依据使用**。
 
 `tools/measure.py` 对 64×64 皮肤贴图输出结构指标。
 `docs/REFERENCE_MEASURES.csv` 是 n=9 参考集的结果。
@@ -19,9 +23,9 @@
 | `torso_edge_density` | 躯干同上，可视作服装结构的粗略代理 |
 | `eye_structure` | `mirrored` / `independent` / `translated_copy`（后者是失误标志） |
 
-## n=9 下站得住的
+## n=9 下曾以为站得住、后在 n=48 被证伪的
 
-- **`face_darkest`**：七个可识别样本全在 0.00–0.21，两个失败样本是 0.33 / 0.36，零重叠。
+- **`face_darkest`**：n=9 时零重叠 → n=48 下 ρ=+0.08, p=0.565。多重比较的产物。
 - **`eye_structure == translated_copy`**：只命中失败样本，是"怪"的局部成因。
 
 ## n=9 下被证伪的

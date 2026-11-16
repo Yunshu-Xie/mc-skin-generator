@@ -1,0 +1,242 @@
+{
+ "s001": {
+  "verdict": "recognised",
+  "scale": 1,
+  "guess": "蝙蝠侠"
+ },
+ "s002": {
+  "verdict": "recognised",
+  "scale": 1,
+  "guess": "辛普森"
+ },
+ "s003": {
+  "verdict": "unknown",
+  "scale": 1,
+  "guess": null
+ },
+ "s004": {
+  "verdict": "recognised",
+  "scale": 1,
+  "guess": "辛普森"
+ },
+ "s005": {
+  "verdict": "recognised",
+  "scale": 1,
+  "guess": "辛普森"
+ },
+ "s006": {
+  "verdict": "unknown",
+  "scale": 1,
+  "guess": null
+ },
+ "s007": {
+  "verdict": "recognised",
+  "scale": 1,
+  "guess": "毒液"
+ },
+ "s008": {
+  "verdict": "recognised",
+  "scale": 1,
+  "guess": "蝙蝠侠"
+ },
+ "s009": {
+  "verdict": "recognised",
+  "scale": 1,
+  "guess": "小丑"
+ },
+ "s010": {
+  "verdict": "recognised",
+  "scale": 1,
+  "guess": "悟空"
+ },
+ "s011": {
+  "verdict": "unknown",
+  "scale": 1,
+  "guess": null
+ },
+ "s012": {
+  "verdict": "unknown",
+  "scale": 1,
+  "guess": null
+ },
+ "s013": {
+  "verdict": "unknown",
+  "scale": 1,
+  "guess": null
+ },
+ "s014": {
+  "verdict": "unknown",
+  "scale": 1,
+  "guess": null
+ },
+ "s015": {
+  "verdict": "recognised",
+  "scale": 1,
+  "guess": "迈克尔杰克逊"
+ },
+ "s016": {
+  "verdict": "unknown",
+  "scale": 1,
+  "guess": null
+ },
+ "s017": {
+  "verdict": "unknown",
+  "scale": 1,
+  "guess": null
+ },
+ "s018": {
+  "verdict": "unknown",
+  "scale": 1,
+  "guess": null
+ },
+ "s019": {
+  "verdict": "unknown",
+  "scale": 1,
+  "guess": null
+ },
+ "s020": {
+  "verdict": "unknown",
+  "scale": 1,
+  "guess": null
+ },
+ "s021": {
+  "verdict": "unknown",
+  "scale": 1,
+  "guess": null
+ },
+ "s022": {
+  "verdict": "unknown",
+  "scale": 1,
+  "guess": null
+ },
+ "s023": {
+  "verdict": "unknown",
+  "scale": 1,
+  "guess": null
+ },
+ "s024": {
+  "verdict": "recognised",
+  "scale": 1,
+  "guess": "漩涡鸣人"
+ },
+ "s025": {
+  "verdict": "unknown",
+  "scale": 1,
+  "guess": null
+ },
+ "s026": {
+  "verdict": "unknown",
+  "scale": 1,
+  "guess": null
+ },
+ "s027": {
+  "verdict": "recognised",
+  "scale": 1,
+  "guess": "马里奥"
+ },
+ "s028": {
+  "verdict": "unknown",
+  "scale": 1,
+  "guess": null
+ },
+ "s029": {
+  "verdict": "recognised",
+  "scale": 1,
+  "guess": "马里奥"
+ },
+ "s030": {
+  "verdict": "unknown",
+  "scale": 1,
+  "guess": null
+ },
+ "s031": {
+  "verdict": "unknown",
+  "scale": 1,
+  "guess": null
+ },
+ "s032": {
+  "verdict": "recognised",
+  "scale": 1,
+  "guess": "路飞"
+ },
+ "s033": {
+  "verdict": "unknown",
+  "scale": 1,
+  "guess": null
+ },
+ "s034": {
+  "verdict": "recognised",
+  "scale": 1,
+  "guess": "马里奥"
+ },
+ "s035": {
+  "verdict": "unknown",
+  "scale": 1,
+  "guess": null
+ },
+ "s036": {
+  "verdict": "recognised",
+  "scale": 1,
+  "guess": "毒液*蜘蛛侠"
+ },
+ "s037": {
+  "verdict": "unknown",
+  "scale": 1,
+  "guess": null
+ },
+ "s038": {
+  "verdict": "recognised",
+  "scale": 1,
+  "guess": "辛普森"
+ },
+ "s039": {
+  "verdict": "recognised",
+  "scale": 1,
+  "guess": "悟空"
+ },
+ "s040": {
+  "verdict": "recognised",
+  "scale": 3,
+  "guess": "辛普森"
+ },
+ "s041": {
+  "verdict": "recognised",
+  "scale": 1,
+  "guess": "皮卡丘"
+ },
+ "s042": {
+  "verdict": "unknown",
+  "scale": 1,
+  "guess": null
+ },
+ "s043": {
+  "verdict": "unknown",
+  "scale": 1,
+  "guess": null
+ },
+ "s044": {
+  "verdict": "unknown",
+  "scale": 1,
+  "guess": null
+ },
+ "s045": {
+  "verdict": "recognised",
+  "scale": 1,
+  "guess": "蜘蛛侠"
+ },
+ "s046": {
+  "verdict": "unknown",
+  "scale": 1,
+  "guess": null
+ },
+ "s047": {
+  "verdict": "recognised",
+  "scale": 1,
+  "guess": "路飞"
+ },
+ "s048": {
+  "verdict": "unknown",
+  "scale": 1,
+  "guess": null
+ }
+}
