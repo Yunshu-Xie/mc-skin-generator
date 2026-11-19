@@ -36,6 +36,13 @@
 
 ---
 
+## 实现说明（2026-11-19）
+
+`tools/xmodel/prompts.py` 是执行用的正本。图像模型只能出图、不能先写字，所以两处措辞按此调整（文本轨照原样）：
+- I2："write a short plan" → "work out a short plan (do not write it in the image)"。
+- I3 第二轮：Image 2 换成模型自己的第一轮输出，Image 5 是"第一轮转换出的皮肤画回四视图"（即真正进游戏的样子）；"List the three differences" → "Find … (do not write them in the image)"。
+- I4 增加一句 "Image 4 is the Mario artwork"，与其他版本输入一致。
+
 ## 提示词全文
 
 ### I0 · 朋友原版（只改输出格式）

@@ -1,0 +1,34 @@
+{
+  "_说明": "跨模型实验配置。phase=screen 是开发集上的提示词筛选；冻结后另建 phase=test。est_usd 是每次调用的估价，只用于 dry-run 和预算预留，实际花费以 OpenRouter 返回的 cost 为准。",
+  "phase": "screen",
+  "budget_usd": 15,
+  "inputs": {
+    "refs_dir": "skins/_runs/xmodel/inputs/refs",
+    "mario_art": "skins/_runs/xmodel/inputs/mario_art",
+    "template": "prompts/v1/template_64.png",
+    "template_uv": "prompts/v1/template_uv_64.png",
+    "example": "skins/_runs/xmodel/example_mario_64.png",
+    "example_uv": "skins/_runs/xmodel/example_mario_uv_64.png"
+  },
+  "characters": {
+    "ironman": "Iron Man",
+    "tanjiro": "Tanjiro Kamado",
+    "miku": "Hatsune Miku",
+    "harry": "Harry Potter"
+  },
+  "image_prompts": ["I0", "I1", "I2", "I3", "I4"],
+  "text_prompts": ["T1", "T2", "T3"],
+  "image_models": [
+    {"id": "openai/gpt-image-2.6-sunburst", "est_usd": 0.20, "params": {"quality": "high"}},
+    {"id": "google/gemini-nano-banana-2.1", "est_usd": 0.06, "params": {}},
+    {"id": "bytedance-seed/seedream-5-5", "est_usd": 0.03, "params": {}},
+    {"id": "microsoft/mai-image-2.6", "est_usd": 0.10, "params": {}}
+  ],
+  "text_models": [
+    {"id": "anthropic/claude-fable-5.2", "est_usd": 0.15, "params": {}},
+    {"id": "openai/gpt-6.2-astra", "est_usd": 0.15, "params": {}},
+    {"id": "google/gemini-4-carbon", "est_usd": 0.05, "params": {}}
+  ],
+  "aspect_ratio": {"sheet": "3:2", "uv": "1:1"},
+  "workers": 3
+}

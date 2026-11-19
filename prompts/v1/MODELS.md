@@ -53,3 +53,29 @@ A 档 4 个模型 ≈ $5–15；全上 A+B ≈ $10–25。正式跑前 runner �
 - https://openrouter.ai/microsoft/mai-image-2.6
 - https://www.llmreference.com/model/minimax-h3-image/minimax-api
 - https://fal.ai/models/fal-ai/kling-image/o3/image-to-image/llms.txt
+
+## 怎么跑（2026-11-19 起：先只用 OpenRouter）
+
+代码在 `tools/xmodel/`，配置在 `prompts/v1/xmodel.json`（模型、角色、提示词、预算 `budget_usd`）。
+
+准备：
+1. 仓库根目录 `.env` 写一行 `OPENROUTER_API_KEY=sk-or-...`
+2. 放 5 张图到 `skins/_runs/xmodel/inputs/`（该目录不进 git）：
+   `refs/ironman.png`、`refs/tanjiro.png`、`refs/miku.png`、`refs/harry.png`（全身、正面、清晰的官方形象图），`mario_art.png`（马里奥官方全身图）。
+
+命令（仓库根目录）：
+
+| 命令 | 作用 | 花钱 |
+|---|---|---|
+| `python3 -m tools.xmodel.run check` | 查输入图、key、配置里的模型 ID 是否存在、账户余额 | 否 |
+| `python3 -m tools.xmodel.run plan` | 估价 | 否 |
+| `python3 -m tools.xmodel.run run --yes --chars ironman --prompts I1 T1` | 冒烟测试：每个模型 1 次，约 $0.7 | 是 |
+| `python3 -m tools.xmodel.run run --yes` | 全部筛选轮，约 $15 | 是 |
+| `python3 -m tools.xmodel.run run --mock --yes` | 离线演练（假模型） | 否 |
+| `python3 -m tools.xmodel.run gallery` / `reconvert` | 重做画廊页 / 用新转换器重转已有输出 | 否 |
+
+结果在 `skins/_runs/xmodel/screen/`：每个任务有模型原始输出、`_skin.png`（64×64 皮肤）、`_sheet.png`（皮肤画回四视图）、`.done.json`；`log.jsonl` 记录每次调用的花费/耗时/错误；`gallery.html` 一页看全部。
+
+规矩：每个 (角色, 提示词, 模型) 只生成一次，拿到结果就算数（转换失败、拒绝也算），不重抽；只有网络/服务器错误会在下次运行时重试。预算按 OpenRouter 返回的实际 cost 记账，跑到上限自动停。
+
+转换器质检（= 选择规则里的"解析成功"）：四视图/展开图要求人物格内平涂 ≥90% 且未上色 ≤15%；JSON 要求缺色格 ≤15% 且行宽错误 ≤4 处。已知盲区：整体错开恰好一格时质检看不出来，要在画廊里目视。
