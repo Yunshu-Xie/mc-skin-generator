@@ -153,3 +153,112 @@ def build(pid: str, rnd: int = 1) -> tuple[str, list[str]]:
         "T1": (T1, STD_IMAGES), "T2": (T2, STD_IMAGES), "T3": (T1, STD_IMAGES),
     }
     return table[pid]
+
+
+# ---------------------------------------------------------------- 128×128（高清 2 倍布局）
+# 只改分辨率相关的字句；示例（Image 3）仍是 64 版马里奥（没有现成的 128 版示例），提示词里如实说明。
+
+HEAD_128 = """You are designing a Minecraft Java Edition player skin for the character in
+Image 1, at 128×128 — the high-resolution (HD) skin format, where every body part
+has twice as many pixels in each direction as a standard 64×64 skin.
+
+Image 2 is a blank 128×128 skin sheet. It shows a figure from four sides — FRONT,
+RIGHT, BACK, LEFT — on a grid where one cell is one pixel of the final skin.
+Image 3 is the standard 64×64 version of this sheet, filled in for Mario. Image 4
+is the Mario artwork that Image 3 was made from. Your sheet has twice the
+resolution of Image 3: use the extra cells for finer detail, not just bigger blocks."""
+
+JSON_RULE_128 = (JSON_RULE.replace("[32 strings, each 16 characters]", "[64 strings, each 32 characters]")
+                 .replace("[32 strings, each 8 characters]", "[64 strings, each 16 characters]"))
+RULES_2_8_128 = (RULES_2_8.replace("The head is 8×8 cells", "The head is 16×16 cells")
+                 .replace("The face is only 8×8 cells", "The face is only 16×16 cells"))
+T1_128 = f"{HEAD_128}\n\n{FILL_TEXT}\n\nRules\n{JSON_RULE_128}\n{RULES_2_8_128}"
+
+STD_IMAGES_128 = ["ref", "template_128", "example", "mario_art"]
+
+
+# 同学原版提示词（I0 的前六行，一字不改）+ 文本模型必需的最少格式说明。
+# 不加任何规则（不限色数、不要求平涂、不规定脸怎么画），用来和 T1 对比"规则"本身的作用。
+FRIEND_ORIGINAL = I0.rsplit("\n", 1)[0]
+F0_128 = f"""{FRIEND_ORIGINAL}
+
+尺寸采用 128×128 高清皮肤（每个部位的像素是标准 64×64 皮肤的两倍），按 Image 2 的四视图
+模板来画，保持模板的布局和格子：一格就是皮肤上的一个像素。Image 3 是 64×64 的示例，你的
+分辨率是它的两倍。
+
+你没法直接输出图片，所以请用下面的 JSON 写出每一格的颜色：
+
+{{
+  "palette": {{"a": "#RRGGBB", "b": "#RRGGBB", ...}},
+  "front": [64 strings, each 32 characters],
+  "right": [64 strings, each 16 characters],
+  "back":  [64 strings, each 32 characters],
+  "left":  [64 strings, each 16 characters]
+}}
+
+每个字符代表一格，从最上面一行开始；人物以外的格子（比如 FRONT 里头部两侧）用 "."。
+行数和宽度必须与 Image 2 的格子完全一致。"""
+
+
+# ---------------------------------------------------------------- 128 · 派蒙示例版（2026-11-25 起）
+# 128 组的示例换成同学 GPT 画、转换后的 128 派蒙皮肤（素材库里唯一真正按 128 设计的皮肤），
+# Image 4 换成派蒙官方立绘。派蒙因此退出测试集。上面以 Mario 64 为示例的 T1/F0 (k=2) 保留，
+# 用于复现 11-22/11-24 两轮。
+#   T1P / F0P：文本模型写 JSON；I1P / I0P：画图模型直接在 128 模板上画。
+STD_IMAGES_128P = ["ref", "template_128", "example_128", "paimon_art"]
+
+HEAD_128P = """You are designing a Minecraft Java Edition player skin for the character in
+Image 1, at 128×128 — the high-resolution (HD) skin format, where every body part
+has twice as many pixels in each direction as a standard 64×64 skin.
+
+Image 2 is a blank 128×128 skin sheet. It shows a figure from four sides — FRONT,
+RIGHT, BACK, LEFT — on a grid where one cell is one pixel of the final skin.
+Image 3 is the same sheet filled in for Paimon. Image 4 is the Paimon artwork
+that Image 3 was made from."""
+
+FILL_128P = "Fill in Image 2 for the character in Image 1, the way Image 3 was filled in."
+RULE1_128P = RULE1
+T1P = f"{HEAD_128P}\n\n{FILL_TEXT}\n\nRules\n{JSON_RULE_128}\n{RULES_2_8_128}"
+# 规则 6 的 24 色上限与派蒙示例（39 色）矛盾，派蒙版放宽到 40 色，其余规则不变
+RULES_2_8_128P = RULES_2_8_128.replace("At most 24 colours in total", "At most 40 colours in total")
+T1P = f"{HEAD_128P}\n\n{FILL_TEXT}\n\nRules\n{JSON_RULE_128.replace('at most 24 keys', 'at most 40 keys')}\n{RULES_2_8_128P}"
+I1P = f"{HEAD_128P}\n\n{FILL_128P}\n\nRules\n{RULE1_128P}\n{RULES_2_8_128P}"
+
+FRIEND_ORIGINAL_P = FRIEND_ORIGINAL.replace("马里奥", "派蒙")
+_SIZE_128P = """尺寸采用 128×128 高清皮肤（每个部位的像素是标准 64×64 皮肤的两倍），画在 Image 2 的四视图
+模板上，保持模板的布局和格子：一格就是皮肤上的一个像素。"""
+I0P = f"{FRIEND_ORIGINAL_P}\n{_SIZE_128P}"
+F0P = f"""{FRIEND_ORIGINAL_P}
+
+{_SIZE_128P}
+
+你没法直接输出图片，所以请用下面的 JSON 写出每一格的颜色：
+
+{{
+  "palette": {{"a": "#RRGGBB", "b": "#RRGGBB", ...}},
+  "front": [64 strings, each 32 characters],
+  "right": [64 strings, each 16 characters],
+  "back":  [64 strings, each 32 characters],
+  "left":  [64 strings, each 16 characters]
+}}
+
+每个字符代表一格，从最上面一行开始；人物以外的格子（比如 FRONT 里头部两侧）用 "."。
+行数和宽度必须与 Image 2 的格子完全一致。"""
+
+TRACK.update({"I0P": "image", "I1P": "image", "T1P": "text", "F0P": "text"})
+OUTPUT.update({"I0P": "sheet", "I1P": "sheet", "T1P": "json", "F0P": "json"})
+SCALE = {"I0P": 2, "I1P": 2, "T1P": 2, "F0P": 2}      # 这些提示词固定 128
+
+
+def build_k(pid: str, rnd: int = 1, k: int = 1) -> tuple[str, list[str]]:
+    """带分辨率的版本：k=1 同 build()；k=2 目前只有 T1。"""
+    if k == 1:
+        return build(pid, rnd)
+    if (pid, rnd, k) == ("T1", 1, 2):
+        return T1_128, STD_IMAGES_128
+    if (pid, rnd, k) == ("F0", 1, 2):
+        return F0_128, STD_IMAGES_128
+    table = {"T1P": T1P, "F0P": F0P, "I1P": I1P, "I0P": I0P}
+    if rnd == 1 and k == 2 and pid in table:
+        return table[pid], STD_IMAGES_128P
+    raise NotImplementedError(f"{pid} round {rnd} at 128×128")

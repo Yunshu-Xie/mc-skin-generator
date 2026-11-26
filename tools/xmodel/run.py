@@ -7,8 +7,11 @@
     python -m tools.xmodel.run reconvert            # 转换器改了以后，用已保存的输出重新转换（不花钱）
     python -m tools.xmodel.run gallery              # 重新生成画廊页
     python -m tools.xmodel.run run --mock --yes     # 离线演练：假模型，不联网，用来检查流程
+    python -m tools.xmodel.run export-manual        # 给免费网页版准备复制粘贴包
+    python -m tools.xmodel.run ingest               # 把网页版拿到的结果入账、转换、进画廊
 
-API key：环境变量 OPENROUTER_API_KEY，或仓库根目录 .env 里写一行 OPENROUTER_API_KEY=...
+API key：环境变量，或仓库根目录 .env 里写 OPENROUTER_API_KEY=... / GEMINI_API_KEY=...
+（配置里模型写 "provider": "gemini" 的走 Google 直连，其余走 OpenRouter）
 
 规矩（预注册的一部分）：
 - 每个 (角色, 提示词, 模型) 只生成一次。模型给了结果就算数，转换失败、拒绝出图也算数，不重抽。
@@ -49,16 +52,24 @@ def load_config(path: Path = CONFIG) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def api_key() -> str | None:
-    k = os.environ.get("OPENROUTER_API_KEY")
+KEY_NAMES = {"openrouter": "OPENROUTER_API_KEY", "gemini": "GEMINI_API_KEY"}
+
+
+def api_key(provider: str = "openrouter") -> str | None:
+    name = KEY_NAMES[provider]
+    k = os.environ.get(name)
     if k:
         return k.strip()
     env = ROOT / ".env"
     if env.exists():
         for line in env.read_text(encoding="utf-8").splitlines():
-            if line.strip().startswith("OPENROUTER_API_KEY="):
+            if line.strip().startswith(name + "="):
                 return line.split("=", 1)[1].strip().strip('"').strip("'")
     return None
+
+
+def provider_of(model: dict) -> str:
+    return model.get("provider", "openrouter")
 
 
 def _find(stem: Path) -> Path | None:
@@ -74,7 +85,7 @@ def _find(stem: Path) -> Path | None:
 def input_paths(cfg: dict) -> tuple[dict, list[str]]:
     """返回 {键: 路径} 和缺失清单。角色参考图的键是 ref:<角色>。"""
     inp, out, missing = cfg["inputs"], {}, []
-    for key in ("template", "template_uv", "example", "example_uv", "mario_art"):
+    for key in [k for k in inp if k != "refs_dir"]:
         p = _find(ROOT / inp[key])
         if p is None:
             missing.append(inp[key] + ("（.png/.jpg/.webp 均可）" if key == "mario_art" else ""))
@@ -111,6 +122,7 @@ class Job:
     char: str
     pid: str
     model: dict
+    rep: int = 1          # 同一条件的第几张（配置 reps>1 时，用来估计单张的运气成分）
 
     @property
     def track(self) -> str:
@@ -118,7 +130,9 @@ class Job:
 
     @property
     def slug(self) -> str:
-        return f"{self.char}__{self.pid}__{self.model['id'].replace('/', '_')}"
+        # Windows 文件名不能有 ":"（OpenRouter 免费模型 ID 带 ":free"）
+        base = f"{self.char}__{self.pid}__{self.model['id'].replace('/', '_').replace(':', '-')}"
+        return base if self.rep == 1 else f"{base}__rep{self.rep}"
 
     @property
     def calls(self) -> int:
@@ -142,7 +156,8 @@ def all_jobs(cfg: dict, chars=None, prompts=None, models=None) -> list[Job]:
                 for m in mlist:
                     if models and not any(x in m["id"] for x in models):
                         continue
-                    jobs.append(Job(ch, pid, m))
+                    for rep in range(1, cfg.get("reps", 1) + 1):
+                        jobs.append(Job(ch, pid, m, rep))
     return jobs
 
 
@@ -206,14 +221,113 @@ class OpenRouter:
         return content, r.get("usage") or {}
 
 
+class Gemini:
+    """Google Gemini API 直连（AI Studio 的 key）。免费档只有文本模型可用；生图要开计费。"""
+
+    BASE = "https://generativelanguage.googleapis.com/v1beta"
+
+    def __init__(self, key: str):
+        self.key = key
+
+    def _post(self, model: str, body: dict, timeout: int = 360) -> dict:
+        req = urllib.request.Request(
+            f"{self.BASE}/models/{model}:generateContent", data=json.dumps(body).encode(), method="POST",
+            headers={"x-goog-api-key": self.key, "Content-Type": "application/json"})
+        for attempt in range(4):
+            try:
+                with urllib.request.urlopen(req, timeout=timeout) as r:
+                    return json.loads(r.read())
+            except urllib.error.HTTPError as e:
+                msg = e.read().decode(errors="replace")[:600]
+                # 免费档按分钟限流：429 等一会儿再试
+                retry = e.code in (408, 429, 500, 502, 503, 504)
+                if not retry or attempt == 3:
+                    raise ApiError(e.code, msg, retry) from None
+                time.sleep(65 if e.code == 429 else 4 * 2 ** attempt)
+                continue
+            except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
+                if attempt == 3:
+                    raise ApiError(None, str(e), True) from None
+            time.sleep(4 * 2 ** attempt + random.random() * 2)
+        raise AssertionError
+
+    def list_models(self) -> list[str]:
+        req = urllib.request.Request(f"{self.BASE}/models?pageSize=1000", headers={"x-goog-api-key": self.key})
+        with urllib.request.urlopen(req, timeout=60) as r:
+            return [m["name"].removeprefix("models/") for m in json.loads(r.read()).get("models", [])]
+
+    @staticmethod
+    def _parts(content) -> list[dict]:
+        if isinstance(content, str):
+            return [{"text": content}]
+        parts = []
+        for p in content:
+            if p.get("type") == "text":
+                parts.append({"text": p["text"]})
+            else:
+                url = p["image_url"]["url"]
+                head, data = url.split(",", 1)
+                parts.append({"inline_data": {"mime_type": head[5:].split(";")[0], "data": data}})
+        return parts
+
+    @staticmethod
+    def _usage(r: dict) -> dict:
+        u = r.get("usageMetadata") or {}
+        return {"prompt_tokens": u.get("promptTokenCount"), "completion_tokens": u.get("candidatesTokenCount"),
+                "total_tokens": u.get("totalTokenCount"), "cost": None}
+
+    def chat(self, model: str, messages: list, params: dict):
+        contents = [{"role": "model" if m["role"] == "assistant" else "user", "parts": self._parts(m["content"])}
+                    for m in messages]
+        r = self._post(model, {"contents": contents, **params})
+        parts = ((r.get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
+        text = "".join(p.get("text", "") for p in parts if not p.get("thought"))
+        return text, self._usage(r)
+
+    def image(self, model: str, prompt: str, images: list[str], aspect: str, params: dict):
+        content = [{"type": "text", "text": prompt}] + [{"type": "image_url", "image_url": {"url": u}} for u in images]
+        body = {"contents": [{"role": "user", "parts": self._parts(content)}],
+                "generationConfig": {"responseModalities": ["IMAGE"], "imageConfig": {"aspectRatio": aspect}},
+                **params}
+        r = self._post(model, body)
+        parts = ((r.get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
+        for p in parts:
+            d = p.get("inline_data") or p.get("inlineData")
+            if d:
+                img = Image.open(io.BytesIO(base64.b64decode(d["data"])))
+                img.load()
+                return img, self._usage(r)
+        return None, self._usage(r)
+
+
+class Router:
+    """按模型的 provider 字段把调用分给 OpenRouter 或 Gemini。"""
+
+    def __init__(self, cfg: dict):
+        self.provider = {m["id"]: provider_of(m) for m in cfg["image_models"] + cfg["text_models"]}
+        self.clients: dict = {}
+        for prov in set(self.provider.values()):
+            key = api_key(prov)
+            if not key:
+                raise SystemExit(f"没找到 {KEY_NAMES[prov]}（环境变量或仓库根目录 .env）。")
+            self.clients[prov] = OpenRouter(key) if prov == "openrouter" else Gemini(key)
+
+    def image(self, model, *a):
+        return self.clients[self.provider[model]].image(model, *a)
+
+    def chat(self, model, *a):
+        return self.clients[self.provider[model]].chat(model, *a)
+
+
 class Mock:
     """离线演练用的假模型：图像轨返回马里奥示例（随机缩放平移），文本轨返回马里奥的 JSON。"""
 
     def __init__(self, cfg: dict):
         ins, _ = input_paths(cfg)
-        self.sheet = Image.open(ins["example"]).convert("RGB")
-        self.uv = Image.open(ins["example_uv"]).convert("RGB")
-        self.skin = C.convert_sheet(self.sheet)[0]
+        k = 2 if "example_128" in ins else 1        # 128 配置用派蒙示例
+        self.sheet = Image.open(ins["example_128" if k == 2 else "example"]).convert("RGB")
+        self.uv = Image.open(ins["example_uv"]).convert("RGB") if "example_uv" in ins else self.sheet
+        self.skin = C.convert_sheet(self.sheet, k)[0]
 
     def image(self, model, prompt, images, aspect, params):
         time.sleep(0.2)
@@ -268,13 +382,13 @@ def _charged(usage: dict, est: float) -> float:
     return float(c) if isinstance(c, (int, float)) else est
 
 
-def _save_outputs(out: Path, stem: str, kind: str, raw) -> tuple[Image.Image | None, dict]:
+def _save_outputs(out: Path, stem: str, kind: str, raw, k: int = 1) -> tuple[Image.Image | None, dict]:
     """保存模型原始输出、转换出的皮肤、皮肤画回的四视图。"""
     if kind == "json":
         (out / f"{stem}.txt").write_text(raw, encoding="utf-8")
     else:
         raw.save(out / f"{stem}.png")
-    skin, qc = C.convert(kind, raw)
+    skin, qc = C.convert(kind, raw, k)
     if skin is not None:
         skin.save(out / f"{stem}_skin.png")
         L.render_sheet(skin).save(out / f"{stem}_sheet.png")
@@ -310,7 +424,8 @@ def run_job(job: Job, client, cfg: dict, ins: dict, out: Path, ledger: Ledger, p
 
     final = "ok"
     try:
-        text, keys = P.build(job.pid, 1)
+        k = P.SCALE.get(job.pid, 1)
+        text, keys = P.build_k(job.pid, 1, k)
         messages = None
         if job.track == "image":
             raw, usage = client.image(job.model["id"], text, imgs(keys, {}), aspect, params)
@@ -324,7 +439,7 @@ def run_job(job: Job, client, cfg: dict, ins: dict, out: Path, ledger: Ledger, p
             recs.append(rec(1, "no_output", usage, t=t1 - t0))
             final = "no_output"
         else:
-            skin, qc = _save_outputs(out, job.slug + ("__r1" if job.calls == 2 else ""), kind, raw)
+            skin, qc = _save_outputs(out, job.slug + ("__r1" if job.calls == 2 else ""), kind, raw, k)
             recs.append(rec(1, "ok" if qc.get("ok") else "convert_fail", usage, qc, t=t1 - t0))
             final = recs[-1]["status"]
             if job.calls == 2:
@@ -346,7 +461,7 @@ def run_job(job: Job, client, cfg: dict, ins: dict, out: Path, ledger: Ledger, p
                         recs.append(rec(2, "no_output", usage2, t=t2 - t1))
                         final = "no_output"
                     else:
-                        _, qc2 = _save_outputs(out, job.slug, kind, raw2)
+                        _, qc2 = _save_outputs(out, job.slug, kind, raw2, k)
                         recs.append(rec(2, "ok" if qc2.get("ok") else "convert_fail", usage2, qc2, t=t2 - t1))
                         final = recs[-1]["status"]
     except ApiError as e:
@@ -394,7 +509,7 @@ def plan(cfg, jobs, out):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["check", "plan", "run", "reconvert", "gallery"])
+    ap.add_argument("cmd", choices=["check", "plan", "run", "reconvert", "gallery", "export-manual", "ingest"])
     ap.add_argument("--chars", nargs="*")
     ap.add_argument("--prompts", nargs="*")
     ap.add_argument("--models", nargs="*", help="模型 ID 的一部分即可，如 gpt nano")
@@ -418,7 +533,15 @@ def main(argv=None):
         return 0
     if a.cmd == "reconvert":
         return reconvert(out)
-    if a.cmd == "gallery":
+    if a.cmd in ("gallery", "ingest", "export-manual"):
+        if a.cmd == "export-manual":
+            if missing:
+                print("缺少输入图片：\n  " + "\n  ".join(missing))
+                return 1
+            export_manual(cfg, ins, a.chars, a.prompts, out)
+            return 0
+        if a.cmd == "ingest":
+            ingest(out, phase)
         from .gallery import build_gallery
         print(build_gallery(out, cfg))
         return 0
@@ -436,11 +559,7 @@ def main(argv=None):
     if a.mock:
         client = Mock(cfg)
     else:
-        key = api_key()
-        if not key:
-            print("没找到 OPENROUTER_API_KEY（环境变量或仓库根目录 .env）。")
-            return 1
-        client = OpenRouter(key)
+        client = Router(cfg)
     ledger = Ledger(out / "log.jsonl", cfg["budget_usd"] if not a.mock else 1e9)
     workers = a.workers or cfg.get("workers", 3)
     print(f"\n开始：{len(todo)} 个任务，{workers} 路并行。结果写到 {out.relative_to(ROOT)}/\n")
@@ -472,38 +591,114 @@ def check(cfg, missing):
         print("缺少输入图片：\n  " + "\n  ".join(missing))
     else:
         print("输入图片齐全。")
-    key = api_key()
-    if not key:
-        print("没找到 OPENROUTER_API_KEY。")
-        return 1
-    client = OpenRouter(key)
-    try:
-        models = {m["id"]: m for m in client.get("/models")["data"]}
-    except Exception as e:  # noqa: BLE001
-        print("连不上 OpenRouter：", e)
-        return 1
-    try:
-        img_models = {m["id"] for m in client.get("/images/models").get("data", [])}
-    except Exception:  # noqa: BLE001
-        img_models = set()
-    print("\n配置里的模型：")
-    for m in cfg["image_models"]:
-        found = m["id"] in models or m["id"] in img_models
-        ok &= found
-        print(f"  {'✓' if found else '✗ 找不到'}  图像  {m['id']}")
-    for m in cfg["text_models"]:
-        info = models.get(m["id"])
-        vision = info and "image" in info.get("architecture", {}).get("input_modalities", [])
-        ok &= bool(vision)
-        print(f"  {'✓' if vision else ('✗ 不能读图' if info else '✗ 找不到')}  文本  {m['id']}")
-    if img_models:
-        print("\nOpenRouter 当前可用的图像模型：\n  " + "\n  ".join(sorted(img_models)))
-    try:
-        cr = client.get("/credits")["data"]
-        print(f"\n账户余额：${cr['total_credits'] - cr['total_usage']:.2f}")
-    except Exception:  # noqa: BLE001
-        pass
+    provs = {provider_of(m) for m in cfg["image_models"] + cfg["text_models"]}
+    for prov in sorted(provs):
+        key = api_key(prov)
+        if not key:
+            print(f"\n没找到 {KEY_NAMES[prov]}（环境变量或仓库根目录 .env）。")
+            ok = False
+            continue
+        mine = [("图像", m) for m in cfg["image_models"] if provider_of(m) == prov] + \
+               [("文本", m) for m in cfg["text_models"] if provider_of(m) == prov]
+        if prov == "gemini":
+            try:
+                names = set(Gemini(key).list_models())
+            except Exception as e:  # noqa: BLE001
+                print("\n连不上 Gemini API：", e)
+                ok = False
+                continue
+            print("\nGemini 上配置的模型：")
+            for kind, m in mine:
+                found = m["id"] in names
+                ok &= found
+                print(f"  {'✓' if found else '✗ 找不到'}  {kind}  {m['id']}")
+            print("  （你的 key 能用的模型：" + ", ".join(sorted(n for n in names if "gemini" in n)) + "）")
+            continue
+        client = OpenRouter(key)
+        try:
+            models = {m["id"]: m for m in client.get("/models")["data"]}
+        except Exception as e:  # noqa: BLE001
+            print("\n连不上 OpenRouter：", e)
+            ok = False
+            continue
+        try:
+            img_models = {m["id"] for m in client.get("/images/models").get("data", [])}
+        except Exception:  # noqa: BLE001
+            img_models = set()
+        print("\nOpenRouter 上配置的模型：")
+        for kind, m in mine:
+            if kind == "图像":
+                found = m["id"] in models or m["id"] in img_models
+                print(f"  {'✓' if found else '✗ 找不到'}  图像  {m['id']}")
+            else:
+                info = models.get(m["id"])
+                found = bool(info and "image" in info.get("architecture", {}).get("input_modalities", []))
+                print(f"  {'✓' if found else ('✗ 不能读图' if info else '✗ 找不到')}  文本  {m['id']}")
+            ok &= found
+        try:
+            cr = client.get("/credits")["data"]
+            print(f"  账户余额：${cr['total_credits'] - cr['total_usage']:.2f}")
+        except Exception:  # noqa: BLE001
+            pass
     return 0 if ok else 1
+
+
+# ---------------------------------------------------------------- 手动通道（免费网页版）
+
+def export_manual(cfg, ins, jobs_chars, prompts, out: Path):
+    """给网页版（Gemini App / AI Studio / ChatGPT 免费版…）准备好"复制粘贴包"：
+
+    manual/<角色>__<提示词>/ 里有 prompt.txt 和按顺序编号的图片。把图片按编号顺序上传、粘贴提示词，
+    把结果存成 inbox/<角色>__<提示词>__<网页模型名>.png（图像轨）或 .txt（文本轨，整段回复），再运行 ingest。
+    """
+    base = out / "manual"
+    n = 0
+    for ch in cfg["characters"]:
+        if jobs_chars and ch not in jobs_chars:
+            continue
+        for pid in (prompts or cfg["image_prompts"] + cfg["text_prompts"]):
+            if pid in P.TWO_ROUNDS:
+                continue           # 两轮的要在同一个对话里接着发，手动通道先不做
+            text, keys = P.build_k(pid, 1, P.SCALE.get(pid, 1))
+            d = base / f"{ch}__{pid}"
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "prompt.txt").write_text(text, encoding="utf-8")
+            for i, k in enumerate(keys, 1):
+                src = ins[f"ref:{ch}"] if k == "ref" else ins[k]
+                Image.open(src).convert("RGB").save(d / f"image{i}.png")
+            n += 1
+    (out / "inbox").mkdir(exist_ok=True)
+    print(f"准备好 {n} 个复制粘贴包：{base.relative_to(ROOT)}/\n结果放进 {(out / 'inbox').relative_to(ROOT)}/，"
+          "文件名 <角色>__<提示词>__<模型名>.png 或 .txt，然后运行 ingest。")
+
+
+def ingest(out: Path, phase: str):
+    """把手动拿到的结果（inbox/ 里）当作正式结果入账：转换、写 done.json、记 0 成本。"""
+    inbox = out / "inbox"
+    n = 0
+    for f in sorted(inbox.glob("*")) if inbox.exists() else []:
+        parts = f.stem.split("__")
+        if len(parts) != 3 or f.suffix.lower() not in (".png", ".jpg", ".jpeg", ".webp", ".txt"):
+            print("跳过（文件名不对）：", f.name)
+            continue
+        ch, pid, model = parts
+        slug = f"{ch}__{pid}__manual_{model}"
+        if (out / f"{slug}.done.json").exists():
+            continue
+        kind = P.OUTPUT[pid]
+        raw = f.read_text(encoding="utf-8") if f.suffix == ".txt" else Image.open(f)
+        _, qc = _save_outputs(out, slug, kind, raw, P.SCALE.get(pid, 1))
+        rec = {"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "phase": phase, "job": slug,
+               "char": ch, "prompt": pid, "model": f"manual/{model}", "track": P.TRACK[pid], "round": 1,
+               "status": "ok" if qc.get("ok") else "convert_fail", "usage": {"cost": 0.0, "manual": True},
+               "charged": 0.0, "latency_s": 0.0, "qc": qc}
+        with (out / "log.jsonl").open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
+        (out / f"{slug}.done.json").write_text(json.dumps({"final": rec["status"], "records": [rec]},
+                                                          ensure_ascii=False, indent=1), encoding="utf-8")
+        n += 1
+        print(f"{rec['status']:<13} {slug}")
+    print(f"入账 {n} 个手动结果。")
 
 
 def reconvert(out: Path):
@@ -516,7 +711,7 @@ def reconvert(out: Path):
             src = out / (stem + (".txt" if kind == "json" else ".png"))
             if src.exists():
                 raw = src.read_text(encoding="utf-8") if kind == "json" else Image.open(src)
-                _, qc = _save_outputs(out, stem, kind, raw)
+                _, qc = _save_outputs(out, stem, kind, raw, P.SCALE.get(pid, 1))
                 (out / f"{stem}.qc.json").write_text(json.dumps(qc, ensure_ascii=False), encoding="utf-8")
                 n += 1
     print(f"重新转换 {n} 个输出（质检结果写在 *.qc.json，原日志不改）。")

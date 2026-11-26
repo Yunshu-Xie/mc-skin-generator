@@ -23,6 +23,7 @@ def _load(out: Path) -> list[dict]:
             "cost": sum(r.get("charged", 0.0) for r in recs),
             "latency": sum(r.get("latency_s", 0.0) for r in recs),
             "qc": last.get("qc") or {}, "calls": len(recs),
+            "rep": int(p.name.split("__rep")[1].split(".")[0]) if "__rep" in p.name else 1,
         })
     return rows
 
@@ -45,8 +46,10 @@ def _summary(rows, key):
 def build_gallery(out: Path, cfg: dict) -> str:
     rows = _load(out)
     models = [m["id"] for m in cfg["image_models"] + cfg["text_models"]]
+    models += sorted({r["model"] for r in rows} - set(models))      # 手动通道的"模型"
     prompts = cfg["image_prompts"] + cfg["text_prompts"]
-    idx = {(r["char"], r["prompt"], r["model"]): r for r in rows}
+    idx = {(r["char"], r["prompt"], r["model"], r["rep"]): r for r in rows}
+    reps = cfg.get("reps", 1)
     total = sum(r["cost"] for r in rows)
 
     def cell(r):
@@ -69,10 +72,12 @@ def build_gallery(out: Path, cfg: dict) -> str:
         head = "".join(f"<th>{html.escape(m)}</th>" for m in models)
         body = []
         for p in prompts:
-            cells = [idx.get((ch, p, m)) for m in models]
-            if all(c is None for c in cells):
-                continue
-            body.append(f"<tr><th>{p}</th>{''.join(cell(c) for c in cells)}</tr>")
+            for rep in range(1, reps + 1):
+                cells = [idx.get((ch, p, m, rep)) for m in models]
+                if all(c is None for c in cells):
+                    continue
+                label = p if reps == 1 else f"{p} #{rep}"
+                body.append(f"<tr><th>{label}</th>{''.join(cell(c) for c in cells)}</tr>")
         if body:
             blocks.append(f"<h2>{html.escape(name)}</h2><div class=scroll><table class=grid>"
                           f"<tr><th></th>{head}</tr>{''.join(body)}</table></div>")

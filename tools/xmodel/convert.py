@@ -59,14 +59,23 @@ class _Grid:
         return mean, np.sqrt(var / 3)
 
 
-def _score(g, cx, cy, cell, sx, sy, ox, oy, f=1.0):
+def _score(g, cx, cy, cell, sx, sy, ox, oy, f=1.0, out=None):
     x0, y0 = cx * sx + ox, cy * sy + oy
     if x0.min() < 0 or y0.min() < 0 or (x0 + cell * sx).max() > g.w or (y0 + cell * sy).max() > g.h:
         return 1e18
     mean, sd = g.stats(x0, y0, cell * sx, cell * sy)
     # 第二项：人物格落在白底上要罚（白衣服在各种对齐下都是白的，不影响比较）
+    # 第三项：人物外沿一圈（脚下一行、手臂外侧一列）应该是白底；有颜色说明整体错开了一格。
+    #         条纹多的角色（钢铁侠）错开一格照样"平"，只有这一项能分辨。
     # 最后一项只用来打破平局：同样平的情况下偏向"没有缩放平移"
-    return (np.minimum(sd, 40).mean() + 10.0 * (mean.min(-1) > BLANK).mean()
+    edge = 0.0
+    if out is not None:
+        ex, ey = out[0] * sx + ox, out[1] * sy + oy
+        ok = (ex >= 0) & (ey >= 0) & (ex + cell * sx <= g.w) & (ey + cell * sy <= g.h)
+        if ok.any():
+            m_out, _ = g.stats(ex[ok], ey[ok], cell * sx, cell * sy)
+            edge = 10.0 * (m_out.min(-1) < BLANK).mean()
+    return (np.minimum(sd, 40).mean() + 10.0 * (mean.min(-1) > BLANK).mean() + edge
             + 0.05 * (abs(sx - 1) + abs(sy - 1)) + 0.0002 * (abs(ox) + abs(oy)) * f)
 
 
@@ -75,7 +84,7 @@ def _blank(mean):
     return (mean.min(-1) > BLANK) & (mean.max(-1) < 252)
 
 
-def _bbox_init(rgb: np.ndarray):
+def _bbox_init(rgb: np.ndarray, s: int = 1):
     """四视图：从"有颜色的像素"的外接框直接估出缩放和平移，作为搜索起点。
 
     人物所在的行是一整段连续的高密度行（标题、标签、脚注都是零散的细行）；
@@ -95,15 +104,21 @@ def _bbox_init(rgb: np.ndarray):
             run = 0
     top, bot = best
     if bot - top < 0.3 * rgb.shape[0]:
-        return None
+        return [(1.0, 1.0, 0.0, 0.0)]
     cols = np.nonzero(ink[top:bot].sum(0) >= 3)[0]
     if len(cols) == 0:
-        return None
+        return [(1.0, 1.0, 0.0, 0.0)]
     left, right = cols[0], cols[-1] + 1
-    fig_w = (sum(w for _, w in L.VIEWS) + L.GAP * (len(L.VIEWS) - 1)) * L.CELL
-    fig_h = L.ROWS * L.CELL
+    g = L.geo(s)
+    fig_w = (sum(w for _, w in g.VIEWS) + g.GAP * (len(g.VIEWS) - 1)) * g.CELL
+    fig_h = g.ROWS * g.CELL
     sx, sy = (right - left) / fig_w, (bot - top) / fig_h
-    return sx, sy, left - L.X0 * sx, top - L.Y0 * sy
+    # 横向外沿可靠；纵向可能被白色的头顶/鞋子骗（白色和背景分不开），所以多给几个起点：
+    # 外接框本身、按等比例从顶边算、按等比例从底边算、完全不缩放
+    return [(sx, sy, left - g.X0 * sx, top - g.Y0 * sy),
+            (sx, sx, left - g.X0 * sx, top - g.Y0 * sx),
+            (sx, sx, left - g.X0 * sx, bot - (g.Y0 + fig_h) * sx),
+            (1.0, 1.0, 0.0, 0.0)]
 
 
 def _uv_init(rgb: np.ndarray):
@@ -118,23 +133,9 @@ def _uv_init(rgb: np.ndarray):
     return s, s, float(left), float(top)
 
 
-def _align(rgb: np.ndarray, cx, cy, cell, init=None):
-    """找 缩放(sx, sy) + 平移(ox, oy)，让"应该是人物的格子"内部最平。
-
-    模型很少逐像素守住模板位置：常见的是整体略缩放、平移若干像素。
-    有外接框估计时从它出发小范围搜；没有就从"不缩放不平移"出发大范围搜。
-    """
+def _search_from(rgb, cx, cy, cell, start, plan, out=None):
     h, w = rgb.shape[:2]
-    if init is not None and 0.7 < init[0] < 1.3 and 0.7 < init[1] < 1.3:
-        best = init
-        plan = [(2, np.arange(-0.03, 0.0301, 0.006), np.arange(-12, 13, 3)),
-                (1, np.arange(-0.004, 0.0041, 0.002), np.arange(-3, 4, 1))]
-    else:
-        best = (1.0, 1.0, 0.0, 0.0)
-        plan = [(4, np.arange(-0.15, 0.151, 0.03), np.arange(-48, 49, 8)),
-                (2, np.arange(-0.015, 0.0151, 0.005), np.arange(-8, 9, 2)),
-                (1, np.arange(-0.004, 0.0041, 0.002), np.arange(-3, 4, 1))]
-    top = 1e18
+    best, top = start, 1e18
     for f, ds, do in plan:
         g = _Grid(np.array(Image.fromarray(rgb).resize((w // f, h // f), Image.BOX)) if f > 1 else rgb)
         sx0, sy0, ox0, oy0 = best
@@ -143,9 +144,35 @@ def _align(rgb: np.ndarray, cx, cy, cell, init=None):
             for sy in sy0 + ds:
                 for ox in ox0 + do:
                     for oy in oy0 + do:
-                        s = _score(g, cx / f, cy / f, cell / f, sx, sy, ox / f, oy / f, f)
+                        o = None if out is None else (out[0] / f, out[1] / f)
+                        s = _score(g, cx / f, cy / f, cell / f, sx, sy, ox / f, oy / f, f, o)
                         if s < top:
                             top, best = s, (sx, sy, ox, oy)
+    return top, best
+
+
+def _align(rgb: np.ndarray, cx, cy, cell, init=None, out=None):
+    """找 缩放(sx, sy) + 平移(ox, oy)，让"应该是人物的格子"内部最平。
+
+    模型很少逐像素守住模板位置：常见的是整体略缩放、平移若干像素。
+    init 可以是一个或多个起点（外接框估计、等比例假设、不缩放）：每个起点各自小范围搜，取最好的；
+    没有可用起点时从"不缩放不平移"出发大范围搜。
+    """
+    inits = init if isinstance(init, list) else ([init] if init is not None else [])
+    inits = [i for i in inits if i is not None and 0.7 < i[0] < 1.3 and 0.7 < i[1] < 1.3]
+    fine = [(2, np.arange(-0.03, 0.0301, 0.006), np.arange(-12, 13, 3)),
+            (1, np.arange(-0.004, 0.0041, 0.002), np.arange(-3, 4, 1))]
+    coarse = [(4, np.arange(-0.15, 0.151, 0.03), np.arange(-48, 49, 8)),
+              (2, np.arange(-0.015, 0.0151, 0.005), np.arange(-8, 9, 2)),
+              (1, np.arange(-0.004, 0.0041, 0.002), np.arange(-3, 4, 1))]
+    if inits:
+        # 先在 1/4 分辨率给每个起点粗搜一下，只让最好的两个进入细搜（省一半时间）
+        pre = [(4, np.arange(-0.03, 0.0301, 0.01), np.arange(-12, 13, 4))]
+        screened = sorted((_search_from(rgb, cx, cy, cell, i, pre, out) for i in inits), key=lambda t: t[0])
+        top, best = min((_search_from(rgb, cx, cy, cell, sc[1], fine, out) for sc in screened[:2]),
+                        key=lambda t: t[0])
+    else:
+        top, best = _search_from(rgb, cx, cy, cell, (1.0, 1.0, 0.0, 0.0), coarse, out)
     g = _Grid(rgb)
     sx, sy, ox, oy = best
     mean, sd = g.stats(cx * sx + ox, cy * sy + oy, cell * sx, cell * sy)
@@ -185,17 +212,88 @@ def _qc(kind, mean, sd, col, align, size):
 # ---------------------------------------------------------------- 四视图
 
 
-def convert_sheet(img: Image.Image) -> tuple[Image.Image, dict]:
+def _part_refine(g: _Grid, cx, cy, cell, base, scales, shifts):
+    """单个部件（一组格子）在全局对齐的基础上再找自己的缩放+平移。
+
+    缩放以部件左上角为原点（模型常把头画大、但头顶对齐；或者整块偏移几像素）。
+    """
+    sx0, sy0, ox0, oy0 = base
+    x00, y00 = cx.min() * sx0 + ox0, cy.min() * sy0 + oy0          # 部件左上角（全局对齐下）
+    rx, ry = cx - cx.min(), cy - cy.min()
+    s0 = _score(g, rx, ry, cell, sx0, sy0, x00, y00)
+    best = (s0, (sx0, sy0, x00, y00), 1.0)
+    for k in scales:
+        for dx in shifts:
+            for dy in shifts:
+                sx, sy = sx0 * k, sy0 * k
+                sc = _score(g, rx, ry, cell, sx, sy, x00 + dx, y00 + dy)
+                sc += 2.0 * abs(k - 1) + 0.3 * (abs(dx) + abs(dy)) / cell   # 偏向全局解，避免平色块上乱跳
+                if sc < best[0]:
+                    best = (sc, (sx, sy, x00 + dx, y00 + dy), k)
+    # 只有明显更好才离开全局解：模糊、压缩会让"错开一格"和"对齐"几乎一样平
+    if best[0] > 0.7 * s0 - 0.5:
+        return (s0, (sx0, sy0, x00, y00), 1.0)
+    return best
+
+
+def _outside_cells(s: int):
+    """人物外沿一圈应为白底的格子（模板坐标）：每条腿正下方一行，FRONT/BACK 手臂外侧一列。"""
+    G = L.geo(s)
+    xs, ys = [], []
+    for name, _w in G.VIEWS:
+        ox = G.view_origin_px(name)
+        for (px, py, pw, ph) in G.PARTS[name]:
+            if py + ph == G.ROWS:                                   # 腿：脚下一行
+                for c in range(px, px + pw):
+                    xs.append(ox + c * G.CELL); ys.append(G.Y0 + G.ROWS * G.CELL)   # noqa: E702
+        if name in ("FRONT", "BACK"):                               # 手臂外侧
+            w = dict(G.VIEWS)[name]
+            for r in range(8 * s, 20 * s):
+                xs += [ox - G.CELL, ox + w * G.CELL]
+                ys += [G.Y0 + r * G.CELL] * 2
+    return np.array(xs, float), np.array(ys, float)
+
+
+def convert_sheet(img: Image.Image, s: int = 1) -> tuple[Image.Image, dict]:
+    """四视图 → 皮肤。先整体对齐，再逐个部件微调（头可放大到 1.35 倍，其余 ±8%）。"""
+    G = L.geo(s)
     rgb = np.array(img.convert("RGB").resize((L.W, L.H), Image.LANCZOS))
-    cells = L.figure_cells_px()
+    cells = G.figure_cells_px()
     cx = np.array([c[3] for c in cells], float)
     cy = np.array([c[4] for c in cells], float)
-    mean, sd, align = _align(rgb, cx, cy, L.CELL, _bbox_init(rgb))
+    # 整体对齐只看身体、手臂、腿：模型最常改动的是头（画大），头交给下面的逐部件微调
+    body = np.array([c[1] >= 8 * s for c in cells])
+    _, _, align = _align(rgb, cx[body], cy[body], G.CELL, _bbox_init(rgb, s), _outside_cells(s))
+    base = (align["sx"], align["sy"], align["ox"], align["oy"])
+    mean, sd = _Grid(rgb).stats(cx * base[0] + base[2], cy * base[1] + base[3], G.CELL * base[0], G.CELL * base[1])
+
+    # 逐部件微调
+    g = _Grid(rgb)
+    parts = []
+    for name, _w in G.VIEWS:
+        for (px, py, pw, ph) in G.PARTS[name]:
+            idx = [i for i, c in enumerate(cells) if c[0] == name and px <= c[2] < px + pw and py <= c[1] < py + ph]
+            is_head = py == 0
+            scales = np.arange(0.90, 1.351, 0.05) if is_head else np.array([0.96, 1.0, 1.04])
+            step = max(1, G.CELL // 3)
+            shifts = np.arange(-1.5 * G.CELL, 1.5 * G.CELL + 0.1, step)
+            sc, (sx, sy, x0, y0), k = _part_refine(g, cx[idx], cy[idx], G.CELL, base, scales, shifts)
+            rx, ry = cx[idx] - cx[idx].min(), cy[idx] - cy[idx].min()
+            m, d = g.stats(rx * sx + x0, ry * sy + y0, G.CELL * sx, G.CELL * sy)
+            mean[idx], sd[idx] = m, d
+            parts.append({"view": name, "part": [px, py, pw, ph], "scale": round(float(k), 3),
+                          "dx": round(float(x0 - (cx[idx].min() * base[0] + base[2])), 1),
+                          "dy": round(float(y0 - (cy[idx].min() * base[1] + base[3])), 1)})
     col = _merge_palette(np.clip(np.round(mean), 0, 255).astype(np.uint8))
-    views = {n: np.zeros((L.ROWS, w, 3), np.uint8) for n, w in L.VIEWS}
+    views = {n: np.zeros((G.ROWS, w, 3), np.uint8) for n, w in G.VIEWS}
     for (name, r, c, _, _), v in zip(cells, col):
         views[name][r, c] = v
-    return L.views_to_skin(views), _qc("sheet", mean, sd, col, align, img.size)
+    qc = _qc("sheet", mean, sd, col, align, img.size)
+    qc["scale"] = s
+    moved = [p for p in parts if abs(p["scale"] - 1) > 0.04 or abs(p["dx"]) > G.CELL / 2 or abs(p["dy"]) > G.CELL / 2]
+    qc["parts_adjusted"] = moved          # 偏离模板的部件（记录下来，画廊里可以对照）
+    return G.views_to_skin(views), qc
+
 
 # ---------------------------------------------------------------- 展开图
 
@@ -270,7 +368,9 @@ def _hex(h: str):
     return tuple(int(h[i:i + 2], 16) for i in (0, 2, 4))
 
 
-def convert_json(text: str) -> tuple[Image.Image | None, dict]:
+def convert_json(text: str, k: int = 1) -> tuple[Image.Image | None, dict]:
+    """k=1：64×64；k=2：128×128（每个视角行数、宽度都翻倍）。"""
+    G = L.geo(k)
     obj = _extract_json(text)
     if obj is None:
         return None, {"kind": "json", "ok": False, "error": "no JSON with a 'front' key found"}
@@ -280,17 +380,17 @@ def convert_json(text: str) -> tuple[Image.Image | None, dict]:
     except Exception as e:  # noqa: BLE001
         return None, {"kind": "json", "ok": False, "error": f"bad palette: {e}"}
     views, bad_cells, total = {}, 0, 0
-    for name, w in L.VIEWS:
+    for name, w in G.VIEWS:
         rows = obj.get(name.lower())
         if not isinstance(rows, list):
             return None, {"kind": "json", "ok": False, "error": f"missing view {name}"}
-        if len(rows) != L.ROWS:
+        if len(rows) != G.ROWS:
             problems.append(f"{name}: {len(rows)} rows")
-        rows = (list(rows) + [""] * L.ROWS)[:L.ROWS]
-        mask = L.figure_mask(name)
-        v = np.zeros((L.ROWS, w, 3), np.uint8)
+        rows = (list(rows) + [""] * G.ROWS)[:G.ROWS]
+        mask = G.figure_mask(name)
+        v = np.zeros((G.ROWS, w, 3), np.uint8)
         filled = []
-        for r in range(L.ROWS):
+        for r in range(G.ROWS):
             row = str(rows[r])
             if len(row) != w:
                 problems.append(f"{name} row {r}: width {len(row)}")
@@ -307,7 +407,7 @@ def convert_json(text: str) -> tuple[Image.Image | None, dict]:
                     bad_cells += 1
                     v[r, c] = (255, 0, 255)       # 洋红 = 缺色，一眼可见
         views[name] = v
-    skin = L.views_to_skin(views)
+    skin = G.views_to_skin(views)
     qc = {
         "kind": "json",
         "n_colours": len(pal),
@@ -319,9 +419,13 @@ def convert_json(text: str) -> tuple[Image.Image | None, dict]:
     return skin, qc
 
 
-def convert(kind: str, data) -> tuple[Image.Image | None, dict]:
+def convert(kind: str, data, k: int = 1) -> tuple[Image.Image | None, dict]:
+    if kind == "json":
+        return convert_json(data, k)
     if kind == "sheet":
-        return convert_sheet(data)
+        return convert_sheet(data, k)
+    if k != 1:
+        raise NotImplementedError("展开图（uv）暂只支持 64×64")
     if kind == "uv":
         return convert_uv(data)
     if kind == "json":
