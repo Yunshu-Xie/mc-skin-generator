@@ -1,0 +1,40 @@
+{
+  "_说明": "slim + 角色要点（2026-11-28）：Seedream 5.5 × 加藤惠 × R1S × 3 张，提示词末尾追加 character_notes，要求画出白色贝雷帽。其余与 try_slim 相同。",
+  "phase": "try_slim_beret",
+  "budget_usd": 15,
+  "reps": 3,
+  "inputs": {
+    "refs_dir": "skins/_runs/xmodel/inputs/refs",
+    "template_render_slim": "prompts/v1/template_render_slim.png",
+    "example_render_slim": "skins/_runs/xmodel/example_miku_render_slim.png",
+    "example_art_slim": "skins/_runs/xmodel/inputs/refs/miku"
+  },
+  "characters": {
+    "megumi": "Megumi Kato (Saekano)"
+  },
+  "image_prompts": [
+    "R1S"
+  ],
+  "text_prompts": [],
+  "image_models": [
+    {
+      "id": "bytedance-seed/seedream-5-5",
+      "est_usd": 0.08,
+      "params": {
+        "resolution": "2K"
+      }
+    }
+  ],
+  "text_models": [],
+  "aspect_ratio": {
+    "sheet": "3:2",
+    "uv": "1:1",
+    "render": "3:2"
+  },
+  "workers": 3,
+  "skin_scale": 2,
+  "_skin_scale说明": "3D 渲染路线输出的皮肤分辨率：2 = 128×128（另附 *_skin64.png），1 = 64×64。可用 --skin-scale 临时覆盖。",
+  "character_notes": {
+    "megumi": "She wears a soft white beret on top of her head. Paint it on the top and upper sides of the head box, above her short dark-brown hair, so it is clearly visible from both views."
+  }
+}
