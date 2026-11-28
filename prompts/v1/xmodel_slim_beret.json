@@ -15,7 +15,6 @@
   "image_prompts": [
     "R1S"
   ],
-  "text_prompts": [],
   "image_models": [
     {
       "id": "bytedance-seed/seedream-5-5",
@@ -25,10 +24,7 @@
       }
     }
   ],
-  "text_models": [],
   "aspect_ratio": {
-    "sheet": "3:2",
-    "uv": "1:1",
     "render": "3:2"
   },
   "workers": 3,
