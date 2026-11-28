@@ -1,6 +1,6 @@
 """把一轮结果做成一页 HTML：每个角色一块，行 = 提示词，列 = 模型。
 
-每格上半是模型原始输出，下半是"转换后的皮肤画回四视图"——下半才是进游戏的样子。
+每格上半是模型原始输出，下半是"转换后的皮肤按同一机位重新渲染"——下半才是进游戏的样子。
 页首是每个模型、每个提示词的成功率与花费。图片用相对路径，页面放在结果目录里直接打开。
 """
 
@@ -56,9 +56,9 @@ def _summary(rows, key):
 
 def build_gallery(out: Path, cfg: dict) -> str:
     rows = _load(out)
-    models = [m["id"] for m in cfg["image_models"] + cfg["text_models"]]
-    models += sorted({r["model"] for r in rows} - set(models))  # 手动通道的"模型"
-    prompts = cfg["image_prompts"] + cfg["text_prompts"]
+    models = [m["id"] for m in cfg["image_models"]]
+    models += sorted({r["model"] for r in rows} - set(models))
+    prompts = cfg["image_prompts"]
     idx = {(r["char"], r["prompt"], r["model"], r["rep"]): r for r in rows}
     reps = cfg.get("reps", 1)
     total = sum(r["cost"] for r in rows)
@@ -67,12 +67,8 @@ def build_gallery(out: Path, cfg: dict) -> str:
         if r is None:
             return "<td class=empty>—</td>"
         s = r["slug"]
-        raw = f"{s}.txt" if r["prompt"].startswith("T") else f"{s}.png"
-        top = (
-            f"<a href='{raw}'><img src='{raw}' loading=lazy></a>"
-            if raw.endswith(".png")
-            else f"<a href='{raw}'>回复原文</a>"
-        )
+        raw = f"{s}.png"
+        top = f"<a href='{raw}'><img src='{raw}' loading=lazy></a>"
         bottom = (
             f"<a href='{s}_skin.png'><img src='{s}_sheet.png' loading=lazy></a>"
             if (out / f"{s}_sheet.png").exists()
@@ -120,7 +116,7 @@ td,th{{border:1px solid #ddd;padding:4px 8px;vertical-align:top}}
 </style>
 <h1>跨模型实验 · {html.escape(cfg["phase"])}</h1>
 <p>共 {len(rows)} 个任务，花费 ${total:.2f}。<br>
-每格：上 = 模型原始输出，下 = 转换后的皮肤画回四视图（点开是皮肤文件）。</p>
+每格：上 = 模型原始输出，下 = 转换后的皮肤按同一机位重新渲染（点开是皮肤文件）。</p>
 <h3>按模型</h3>{_summary(rows, "model")}
 <h3>按提示词</h3>{_summary(rows, "prompt")}
 {"".join(blocks)}

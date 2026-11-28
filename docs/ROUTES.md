@@ -2,6 +2,8 @@
 
 2026-11-28 · 记录到目前为止试过的每条路线、它为什么不行，以及最后留下来的做法。
 数字均出自对应的提交、`docs/STUDY_*.md` 或实验配置 `prompts/v1/xmodel_*.json`。
+路线①～④的代码、提示词和配置已于 2026-11-28 从主分支删除，保存在标签
+[`archive/pre-cleanup-2026-11-28`](https://github.com/Yunshu-Xie/mc-skin-generator/tree/archive/pre-cleanup-2026-11-28)；下文提到的这些文件都在那里。
 
 ## 一句话
 
@@ -22,13 +24,13 @@
 
 Gemini 逐格输出头部六个面和身体正面的调色板索引，约 480 个格子。
 眼睛总是放不到该放的格子里。**原因是语言模型没有像素级空间精度**，这是能力问题，
-不是知识问题，改提示词改不动。（详见 `docs/ARCHITECTURE.md` §0）
+不是知识问题，改提示词改不动。（详见归档中的 `docs/ARCHITECTURE.md` §0）
 
 ## ② 照片管线：AI 只做语义（8～9 月）
 
 模型只回答"脸、眼睛、上身、四肢在照片的哪里、各是什么颜色"，约 20 个数字；
 像素由线性光 / OKLab 里的降采样（DPID、众数色）和全局调色板量化算出来。
-这条线工程上是成功的：离线可跑、有 140 项测试。但 8×8（或 16×16）的脸太小，
+这条线工程上是成功的：离线可跑、有一百多项数值测试。但 8×8（或 16×16）的脸太小，
 照片里的五官平均下来就消失了，只能改用模板"画"脸。
 到 11 月 25 日，"从照片保住本人的脸"这个目标基本判定失败。
 
@@ -75,10 +77,12 @@ Gemini 逐格输出头部六个面和身体正面的调色板索引，约 480 �
 `convert3d.py` 对齐剪影后把颜色收回格子即可。
 
 - **往返测试**：已知皮肤渲染再转回，可见格子 100% 还原；缩放、平移、改尺寸后错格 ≤ 0.6%。
-- **实测**（Seedream 5.5，提示词 R1，每个角色 2 次，不重跑）：11 个角色 22 次调用，出图 12 张，
-  **12 张全部转换成功**，剪影与模板重合度（IoU）0.935～0.996；换新角度看，侧面是自然的盒子侧面，接缝问题消失。
+- **实测**（Seedream 5.5，提示词 R1 / R1S，每个条件 2～3 次，不重跑）：11 个角色 27 次调用，出图 17 张，
+  **17 张全部转换成功**，剪影与模板重合度（IoU）0.935～0.996；换新角度看，侧面是自然的盒子侧面，接缝问题消失。
+- **后续补充**：同一张输出可同时转出 128×128 和 64×64；slim 体型（R1S，示例换成 skinview3d 的 MIT 示例皮肤）
+  一次跑通；配饰时有时无的问题用配置里的 `character_notes` 点名解决（加"白色贝雷帽"后 3/3 画出）。
 - **局限**：
-  - 内容审核拒绝了 22 次调用中的 10 次（Link、Cloud、派蒙、炭治郎、初音）。
+  - 内容审核拒绝了 27 次调用中的 10 次（Link、Cloud、派蒙、炭治郎、初音）。
   - 约 32% 的面（四肢内侧、身体侧面、底面）两格都看不到，只能用边缘色补。
   - 外层（凸起的第二层）还没做。
   - 头与身体交界曾有一道黑线：头会挡住身体正面最上面一排，转换时漏补，已修复。
@@ -100,12 +104,12 @@ Gemini 逐格输出头部六个面和身体正面的调色板索引，约 480 �
 - **社区皮肤**：minecraftskins.com（n=48 采样、语料爬取）；马里奥皮肤 s029 用作示例
 - **降采样与色彩**：Weber et al., *Rapid, Detail-Preserving Image Downscaling*, SIGGRAPH Asia 2016；
   Ottosson, *A perceptual color space for image processing* (OKLab), 2020；
-  其余见 `docs/ARCHITECTURE.md` 参考一节
+  其余见归档中的 `docs/ARCHITECTURE.md` 参考一节
 - **模型选择**：Artificial Analysis 图像编辑排行榜（2026-11-17 快照）；OpenRouter 图像模型列表
 - **提示词写法**：OpenAI *Image prompting guide*；Google Cloud *Ultimate prompting guide for Nano Banana*；
   fal *Seedream 5.0 Lite Prompting Guide*；[wuyoscar/GPT-Image2-Skill](https://github.com/wuyoscar/GPT-Image2-Skill) 的 craft.md
 - **同类开源项目**：[Swift22/minecraft-skin-gen](https://github.com/Swift22/minecraft-skin-gen)（左右只画一边再镜像）、
   [wjddusrb03/minecraft-skin-generator](https://github.com/wjddusrb03/minecraft-skin-generator)（SDXL + 对称后处理）
-- **3D 预览**：[skinview3d](https://github.com/bs-community/skinview3d)
+- **3D 预览与 slim 示例皮肤**：[skinview3d](https://github.com/bs-community/skinview3d)（MIT）
 - **测试角色参考图**：SmashWiki（《任天堂明星大乱斗 特别版》官方立绘）及各角色 Fandom 维基；
   版权归原权利人，仅作实验输入，不进仓库
