@@ -1,0 +1,10 @@
+# Link — 任天堂《塞尔达传说》，经典绿衣造型
+# 本 schema 在下载任何林克社区皮肤之前填写
+skin       #E8BE96
+hair       short               #D9B45A
+headwear   pointed_cap         #2E7D32   ※ 帽尖下垂于脑后，立方体外无空间
+top        tunic               #2E7D32   inner:#F2EDE0   length:thigh
+waist      belt                #6B4A2A   buckle:#C9A227
+bottom     tights              #F2EDE0
+hands      bracers             #6B4A2A
+feet       boots               #6B4A2A

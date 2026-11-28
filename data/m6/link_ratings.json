@@ -1,0 +1,21 @@
+{
+  "_note": "林克轮评分，2026-11-16。L01-L06 为林克社区皮肤；s0xx 为取自 2026-11-04 批次的漂移锚点。",
+  "_scale_warning": "本轮尺度与 2026-11-04 不可直接比较，见 docs/STUDY_M6_DRIFT.md。",
+  "link": {"L01": 4, "L02": 5, "L03": 2, "L04": 5, "L05": 4, "L06": 4},
+  "anchors": {
+    "s031": {"orig": 1, "retest": 1},
+    "s040": {"orig": 2, "retest": 4},
+    "s032": {"orig": 3, "retest": 5},
+    "s039": {"orig": 4, "retest": 4},
+    "s034": {"orig": 5, "retest": 4},
+    "s045": {"orig": 5, "retest": 5}
+  },
+  "link_sources": {
+    "L01": "engineer-link-s-outfit--spirit-tracks--minecraft-skin-edit-24348973 (0 votes)",
+    "L02": "link-16927027 (518 votes)",
+    "L03": "skyward-sword-goblink-24379199 (0 votes)",
+    "L04": "link---a-homage-to-the-og-link-skin-from-2012-24419589 (2012 votes)",
+    "L05": "dark-link-24327977 (0 votes)",
+    "L06": "link-19994393 (616 votes)"
+  }
+}

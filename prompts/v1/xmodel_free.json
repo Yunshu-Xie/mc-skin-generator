@@ -1,0 +1,30 @@
+{
+  "_说明": "免费试跑。文本轨走 API：Gemini 免费档（GEMINI_API_KEY）+ OpenRouter 免费模型（OPENROUTER_API_KEY，免费账号即可）。图像轨的 API 没有免费的，走手动通道：export-manual 生成复制粘贴包，到 Gemini App / AI Studio / ChatGPT 免费版里画，结果放 inbox/ 后 ingest。用法：python3 -m tools.xmodel.run <命令> --config prompts/v1/xmodel_free.json",
+  "phase": "screen_free",
+  "budget_usd": 0.5,
+  "inputs": {
+    "refs_dir": "skins/_runs/xmodel/inputs/refs",
+    "mario_art": "skins/_runs/xmodel/inputs/mario_art",
+    "template": "prompts/v1/template_64.png",
+    "template_uv": "prompts/v1/template_uv_64.png",
+    "example": "skins/_runs/xmodel/example_mario_64.png",
+    "example_uv": "skins/_runs/xmodel/example_mario_uv_64.png"
+  },
+  "characters": {
+    "ironman": "Iron Man",
+    "tanjiro": "Tanjiro Kamado",
+    "miku": "Hatsune Miku",
+    "harry": "Harry Potter"
+  },
+  "image_prompts": ["I0", "I1", "I2", "I4"],
+  "text_prompts": ["T1", "T2", "T3"],
+  "image_models": [],
+  "text_models": [
+    {"id": "gemini-3.8-flash", "provider": "gemini", "est_usd": 0, "params": {}},
+    {"id": "gemini-3.6-flash", "provider": "gemini", "est_usd": 0, "params": {}},
+    {"id": "nvidia/nemotron-3.5-super-vl:free", "est_usd": 0, "params": {}},
+    {"id": "google/gemma-4-26b-a4b-it:free", "est_usd": 0, "params": {}}
+  ],
+  "aspect_ratio": {"sheet": "3:2", "uv": "1:1"},
+  "workers": 1
+}

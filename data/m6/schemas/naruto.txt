@@ -1,0 +1,8 @@
+# Naruto Uzumaki — 《火影忍者》疾风传
+skin       #F3C9A0
+hair       spiky               #E8C34A
+headwear   headband            #1B2A4A  plate:#B8BCC2
+face       whiskers            #D9A66B  count:3  both_cheeks
+top        jacket_panel        base:#E8742C  panels:#1B2A4A  collar:high  zipper:#4A4A4A
+bottom     pants               #E8742C
+feet       sandals             #1B2A4A

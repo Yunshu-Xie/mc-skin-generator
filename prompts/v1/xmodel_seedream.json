@@ -1,0 +1,66 @@
+{
+  "_说明": "Seedream 家族初筛（2026-11-27）：5 个 Seedream 模型 × 4 角色 × 两种提示词（I0P 同学原版 / I1P 规则版）× 1 张。与 xmodel_128.json 共用 phase=screen128 目录，冒烟测试已有的结果直接计入。est_usd 按冒烟实测（5.5 每张 $0.067，含 4 张参考图输入）估。",
+  "phase": "screen128",
+  "budget_usd": 15,
+  "reps": 1,
+  "inputs": {
+    "refs_dir": "skins/_runs/xmodel/inputs/refs",
+    "template_128": "prompts/v1/template_128.png",
+    "example_128": "skins/_runs/xmodel/example_paimon_128.png",
+    "paimon_art": "skins/_runs/xmodel/inputs/paimon_art"
+  },
+  "characters": {
+    "ironman": "Iron Man",
+    "tanjiro": "Tanjiro Kamado",
+    "miku": "Hatsune Miku",
+    "harry": "Harry Potter"
+  },
+  "image_prompts": [
+    "I0P",
+    "I1P"
+  ],
+  "text_prompts": [],
+  "image_models": [
+    {
+      "id": "bytedance-seed/seedream-5-5",
+      "est_usd": 0.07,
+      "params": {
+        "resolution": "2K"
+      }
+    },
+    {
+      "id": "bytedance-seed/seedream-5-0-pro",
+      "est_usd": 0.08,
+      "params": {
+        "resolution": "2K"
+      }
+    },
+    {
+      "id": "bytedance-seed/seedream-5-0-flash",
+      "est_usd": 0.05,
+      "params": {
+        "resolution": "2K"
+      }
+    },
+    {
+      "id": "bytedance-seed/seedream-5-0-lite",
+      "est_usd": 0.07,
+      "params": {
+        "resolution": "2K"
+      }
+    },
+    {
+      "id": "bytedance-seed/seedream-4.5",
+      "est_usd": 0.07,
+      "params": {
+        "resolution": "2K"
+      }
+    }
+  ],
+  "text_models": [],
+  "aspect_ratio": {
+    "sheet": "3:2",
+    "uv": "1:1"
+  },
+  "workers": 3
+}
