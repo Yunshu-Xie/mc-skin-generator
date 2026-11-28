@@ -112,10 +112,37 @@ def _face_regions(s: int):
 
 
 def fill_hidden(skin: np.ndarray, known: np.ndarray, s: int) -> np.ndarray:
-    """看不见的格子：侧面按"前半取正面边缘列、后半取背面边缘列"；底面取正面最底行；
-    其余仍空的用最近的已知格子补。"""
+    """看不见的格子。部分被挡住的面：从同一面最近的已知格子补。整面看不见的：
+    侧面按"前半取正面边缘列、后半取背面边缘列"，底面取正面最底行，顶面取正面最顶行。"""
     a = skin.copy()
+    known = known.copy()
     reg = _face_regions(s)
+    # 先补"部分被挡住"的面：只要这个面上有看得见的格子，缺的格子就从同一面最近的
+    # 已知格子取色（逐圈向外扩）。典型的是身体正面最上面一排——头比身体厚，
+    # 在固定机位下会挡住它；不补的话这一排是黑的，游戏里看就是脖子上一道黑线。
+    for faces in reg.values():
+        for x, y, w, h in faces.values():
+            k = known[y : y + h, x : x + w]
+            if k.all() or not k.any():
+                continue
+            blk = a[y : y + h, x : x + w]
+            while not k.all():
+                grow = np.zeros_like(k)
+                src = np.zeros(k.shape + (2,), int)
+                for dy, dx in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+                    nb = np.zeros_like(k)
+                    ys = slice(max(0, dy), h + min(0, dy))
+                    yd = slice(max(0, -dy), h + min(0, -dy))
+                    xs = slice(max(0, dx), w + min(0, dx))
+                    xd = slice(max(0, -dx), w + min(0, -dx))
+                    nb[yd, xd] = k[ys, xs]
+                    new = nb & ~k & ~grow
+                    src[new] = (dy, dx)
+                    grow |= new
+                for yy, xx in zip(*np.nonzero(grow)):
+                    dy, dx = src[yy, xx]
+                    blk[yy, xx] = blk[yy + dy, xx + dx]
+                k |= grow
     for n, faces in reg.items():
         fx, fy, fw, fh = faces["front"]
         bx, by, bw, bh = faces["back"]
