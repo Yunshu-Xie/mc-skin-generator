@@ -150,11 +150,22 @@ def _fonts():
         return f, f, f
 
 
-def blank_sheet(s: int = 1, title: str | None = None) -> Image.Image:
-    """空白四视图模板（s=1 时与 template_64.png 同一画法）。"""
+_BOX_NAMES = {"FRONT": "FRONT", "RIGHT": "RIGHT SIDE", "BACK": "BACK", "LEFT": "LEFT SIDE"}
+_BOX_FOOT = ("Paint the surface of each box: one flat colour per cell, white background, keep this layout. "
+             "Side squares show hair, ears, sides of clothes - never a face.")
+
+
+def blank_sheet(s: int = 1, title: str | None = None, style: str = "views") -> Image.Image:
+    """空白四视图模板（s=1 时与 template_64.png 同一画法）。
+
+    style="box"：把列名改成"盒子表面"的说法（RIGHT SIDE / LEFT SIDE，标出哪条边接 FRONT），
+    去掉 "face points" 这种会诱导模型画侧面像的提示。格子位置与 "views" 完全相同。
+    """
     g = geo(s)
     FL, FS, FT = _fonts()
-    hint = {"RIGHT": "face points →", "LEFT": "← face points"}
+    box = style == "box"
+    hint = ({"RIGHT": "joins FRONT →", "LEFT": "← joins FRONT"} if box
+            else {"RIGHT": "face points →", "LEFT": "← face points"})
     im = Image.new("RGB", (W, H), (255, 255, 255))
     d = ImageDraw.Draw(im)
     res = "64×64 Java" if s == 1 else f"{g.SIZE}×{g.SIZE} HD ({s}× layout)"
@@ -164,7 +175,7 @@ def blank_sheet(s: int = 1, title: str | None = None) -> Image.Image:
               (2, 20, 4, 12): "LEG"}
     for name, _w in g.VIEWS:
         x = view_origin_px(name, s)
-        d.text((x, g.Y0 - 50), name, fill=(40, 40, 48), font=FL)
+        d.text((x, g.Y0 - 50), _BOX_NAMES[name] if box else name, fill=(40, 40, 48), font=FL)
         if name in hint:
             d.text((x, g.Y0 - 22), hint[name], fill=(120, 120, 135), font=FS)
         for p1, p in zip(_PARTS[name], g.PARTS[name]):
@@ -181,6 +192,7 @@ def blank_sheet(s: int = 1, title: str | None = None) -> Image.Image:
             lab = labels[p1] + (f" {pw}×{ph}" if p1 in ((4, 0, 8, 8), (4, 8, 8, 12), (0, 0, 8, 8)) else "")
             d.text((x0 + 4, y0 + 3), lab, fill=(130, 130, 145), font=FS)
     d.text((g.X0, g.Y0 + g.ROWS * g.CELL + 22),
+           _BOX_FOOT if box else
            "Fill every cell with ONE flat colour. Keep exactly this layout, size and position. White background.",
            fill=(90, 90, 100), font=FS)
     return im
@@ -223,11 +235,11 @@ def render_sheet(skin: Image.Image, title: str = "") -> Image.Image:
     return im
 
 
-def filled_sheet(skin: Image.Image, title: str) -> Image.Image:
+def filled_sheet(skin: Image.Image, title: str, style: str = "views") -> Image.Image:
     """示例图：空白模板上填好皮肤（等同 skin_sheet.py 的 filled()）。"""
     s = scale_of(skin)
     g = geo(s)
-    im = blank_sheet(s)
+    im = blank_sheet(s, style=style)
     views = skin_to_views(skin)
     for name, w in g.VIEWS:
         ox = view_origin_px(name, s)
@@ -311,3 +323,154 @@ def views_to_skin(views: dict[str, np.ndarray], s: int | None = None) -> Image.I
         cap((x + d, y), (w, d), f, b, r, l, 0)
         cap((x + d + w, y), (w, d), f, b, r, l, -1)
     return Image.fromarray(sk, "RGBA")
+
+
+# ---------------------------------------------------------------- 展开图（UV）模板
+
+UV_CELL = 16
+# 每个部件：名字, 底层起点, 外层起点, 宽 w, 深 d, 高 h（64 单位）。R/L = 角色自己的右/左。
+UV_PARTS = [("HEAD", (0, 0), (32, 0), 8, 8, 8), ("BODY", (16, 16), (16, 32), 8, 4, 12),
+            ("R ARM", (40, 16), (40, 32), 4, 4, 12), ("L ARM", (32, 48), (48, 48), 4, 4, 12),
+            ("R LEG", (0, 16), (0, 32), 4, 4, 12), ("L LEG", (16, 48), (0, 48), 4, 4, 12)]
+
+
+def uv_faces(s: int = 1):
+    """展开图上每个面：(部件, 面名, 是否外层, x, y, w, h)，单位：格（分辨率 s）。
+
+    一行四个侧面的顺序是 RIGHT | FRONT | LEFT | BACK，相邻两个面在方块上共用一条棱。
+    """
+    out = []
+    for name, base, over, w, d, h in UV_PARTS:
+        for (bx, by), is_over in ((base, False), (over, True)):
+            faces = [("TOP", bx + d, by, w, d), ("BOTTOM", bx + d + w, by, w, d),
+                     ("RIGHT", bx, by + d, d, h), ("FRONT", bx + d, by + d, w, h),
+                     ("LEFT", bx + d + w, by + d, d, h), ("BACK", bx + 2 * d + w, by + d, w, h)]
+            for f, x, y, fw, fh in faces:
+                out.append((name, f, is_over, x * s, y * s, fw * s, fh * s))
+    return out
+
+
+def uv_template(s: int = 2, skin: Image.Image | None = None, labels: bool = True) -> Image.Image:
+    """空白展开图模板（skin=None）或示例（把 skin 填进去；外层透明处留白）。
+
+    画布 = 64·s·16 px：1 格 = 16 px = 皮肤上 1 像素。底层浅灰，外层浅蓝并标 "+"。
+    皮肤分辨率低于 s 时按最近邻放大（例：64 的皮肤画在 128 模板上，每个像素占 2×2 格）。
+    """
+    n = 64 * s
+    C = UV_CELL
+    im = Image.new("RGB", (n * C, n * C), (255, 255, 255))
+    d = ImageDraw.Draw(im)
+    try:
+        font = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 9 + 4 * s)
+    except OSError:
+        font = ImageFont.load_default()
+    tex = None
+    if skin is not None:
+        tex = np.array(skin.convert("RGBA").resize((n, n), Image.NEAREST))
+    for part, face, over, x, y, w, h in uv_faces(s):
+        x0, y0 = x * C, y * C
+        if tex is None:
+            d.rectangle([x0, y0, (x + w) * C - 1, (y + h) * C - 1],
+                        fill=(225, 236, 252) if over else (240, 240, 244))
+        else:
+            blk = tex[y:y + h, x:x + w]
+            for j in range(h):
+                for i in range(w):
+                    r, g, b, a = blk[j, i]
+                    if a > 127:
+                        d.rectangle([(x + i) * C, (y + j) * C, (x + i + 1) * C - 1, (y + j + 1) * C - 1],
+                                    fill=(int(r), int(g), int(b)))
+        if tex is None:
+            for i in range(w + 1):
+                d.line([(x + i) * C, y0, (x + i) * C, (y + h) * C], fill=(218, 218, 228))
+            for j in range(h + 1):
+                d.line([x0, (y + j) * C, (x + w) * C, (y + j) * C], fill=(218, 218, 228))
+        d.rectangle([x0, y0, (x + w) * C - 1, (y + h) * C - 1], outline=(110, 110, 130), width=2)
+        if labels and tex is None:
+            lab = f"{'+' if over else ''}{part} {face}"
+            for size in (9 + 4 * s, 8 + 3 * s, 7 + 2 * s):      # 窄的面用小一号字
+                try:
+                    f2 = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", size)
+                except OSError:
+                    f2 = font
+                if d.textlength(lab, font=f2) < w * C - 6:
+                    d.text((x0 + 3, y0 + 3), lab, fill=(105, 105, 125), font=f2)
+                    break
+    return im
+
+
+# ---------------------------------------------------------------- 带接缝标注的四视图（2026-11-28）
+# 同色细条 = 身体上同一条棱：模型应让图案跨过同色条连续。细条只画在格子外侧 3 px，
+# 转换器只读格子中间一半的像素，所以模型照抄细条也不影响取色。
+SEAM_COLOURS = {"R_front": (228, 40, 40), "R_back": (245, 150, 20),
+                "L_front": (40, 90, 230), "L_back": (30, 170, 70)}
+
+
+def _seam_strips(s: int):
+    """返回 [(颜色键, x0, y0, x1, y1)]，单位像素。"""
+    g = geo(s)
+    C, Y0 = g.CELL, g.Y0
+    t = 3                                   # 细条宽度（像素）
+    out = []
+
+    def vstrip(key, view, col_edge, side, rows):
+        """在视角 view 的第 col_edge 条竖线（格边）外侧画细条；side=-1 画在左侧，+1 画在右侧。"""
+        x = view_origin_px(view, s) + col_edge * C
+        x0, x1 = (x - t, x) if side < 0 else (x, x + t)
+        out.append((key, x0, Y0 + rows[0] * C, x1, Y0 + rows[1] * C))
+
+    k = s
+    head, arm, leg = (0, 8 * k), (8 * k, 20 * k), (20 * k, 32 * k)
+    # FRONT：观者左侧 = 角色右侧 → 接 RIGHT 视角的右边缘
+    vstrip("R_front", "FRONT", 4 * k, -1, head); vstrip("R_front", "FRONT", 0, -1, arm)       # noqa: E702
+    vstrip("R_front", "FRONT", 4 * k, -1, leg)
+    vstrip("L_front", "FRONT", 12 * k, +1, head); vstrip("L_front", "FRONT", 16 * k, +1, arm)  # noqa: E702
+    vstrip("L_front", "FRONT", 12 * k, +1, leg)
+    # BACK：观者右侧 = 角色右侧 → 接 RIGHT 视角的左边缘；观者左侧 = 角色左侧
+    vstrip("R_back", "BACK", 12 * k, +1, head); vstrip("R_back", "BACK", 16 * k, +1, arm)      # noqa: E702
+    vstrip("R_back", "BACK", 12 * k, +1, leg)
+    vstrip("L_back", "BACK", 4 * k, -1, head); vstrip("L_back", "BACK", 0, -1, arm)            # noqa: E702
+    vstrip("L_back", "BACK", 4 * k, -1, leg)
+    # RIGHT（脸朝右）：右边缘接 FRONT，左边缘接 BACK
+    vstrip("R_front", "RIGHT", 8 * k, +1, head); vstrip("R_front", "RIGHT", 6 * k, +1, (8 * k, 32 * k))  # noqa: E702
+    vstrip("R_back", "RIGHT", 0, -1, head); vstrip("R_back", "RIGHT", 2 * k, -1, (8 * k, 32 * k))        # noqa: E702
+    # LEFT（脸朝左）：左边缘接 FRONT，右边缘接 BACK
+    vstrip("L_front", "LEFT", 0, -1, head); vstrip("L_front", "LEFT", 2 * k, -1, (8 * k, 32 * k))        # noqa: E702
+    vstrip("L_back", "LEFT", 8 * k, +1, head); vstrip("L_back", "LEFT", 6 * k, +1, (8 * k, 32 * k))      # noqa: E702
+    return out
+
+
+def _arrow(d, x0, x1, y, colour, width=6):
+    d.line([x0, y, x1, y], fill=colour, width=width)
+    h = 14 if x1 > x0 else -14
+    d.polygon([(x1 + h, y), (x1 - h * 0.2, y - 12), (x1 - h * 0.2, y + 12)], fill=colour)
+
+
+def marked_sheet(s: int = 2, skin: Image.Image | None = None, title: str | None = None) -> Image.Image:
+    """带接缝色条和朝向箭头的四视图模板；给 skin 时画成示例（格子里填好皮肤）。"""
+    g = geo(s)
+    im = blank_sheet(s, title) if skin is None else filled_sheet(skin, title or "WORKED EXAMPLE")
+    d = ImageDraw.Draw(im)
+    for key, x0, y0, x1, y1 in _seam_strips(s):
+        d.rectangle([x0, y0, x1 - 1, y1 - 1], fill=SEAM_COLOURS[key])
+    FL, FS, _ = _fonts()
+    # 侧视图上方的大箭头：指向脸的一侧（= 与 FRONT 相接的一侧）
+    for view, rightward in (("RIGHT", True), ("LEFT", False)):
+        ox = view_origin_px(view, s)
+        w = dict(g.VIEWS)[view] * g.CELL
+        y = g.Y0 - 38
+        if rightward:
+            _arrow(d, ox + w * 0.50, ox + w * 0.92, y, (60, 60, 70))
+        else:
+            _arrow(d, ox + w * 0.92, ox + w * 0.50, y, (60, 60, 70))
+    # 图例
+    y = g.Y0 + g.ROWS * g.CELL + 44
+    d.text((g.X0, y), "Same-colour strips mark the same corner of the body: the pattern must run on across them.",
+           fill=(60, 60, 70), font=FS)
+    x = g.X0
+    for key, lab in (("R_front", "front/right corner"), ("R_back", "back/right corner"),
+                     ("L_front", "front/left corner"), ("L_back", "back/left corner")):
+        d.rectangle([x, y + 22, x + 30, y + 32], fill=SEAM_COLOURS[key])
+        d.text((x + 36, y + 19), lab, fill=(90, 90, 100), font=FS)
+        x += 230
+    return im

@@ -391,7 +391,11 @@ def _save_outputs(out: Path, stem: str, kind: str, raw, k: int = 1) -> tuple[Ima
     skin, qc = C.convert(kind, raw, k)
     if skin is not None:
         skin.save(out / f"{stem}_skin.png")
-        L.render_sheet(skin).save(out / f"{stem}_sheet.png")
+        if kind == "render":
+            from .convert3d import preview
+            preview(skin).save(out / f"{stem}_sheet.png")
+        else:
+            L.render_sheet(skin).save(out / f"{stem}_sheet.png")
     return skin, qc
 
 
@@ -400,7 +404,7 @@ def run_job(job: Job, client, cfg: dict, ins: dict, out: Path, ledger: Ledger, p
     if not ledger.reserve(est):
         return "budget"
     kind = P.OUTPUT[job.pid]
-    aspect = cfg["aspect_ratio"]["uv" if kind == "uv" else "sheet"]
+    aspect = cfg["aspect_ratio"].get(kind, cfg["aspect_ratio"]["sheet"])
     params = job.model.get("params", {})
     recs, t0 = [], time.time()
 
@@ -465,8 +469,10 @@ def run_job(job: Job, client, cfg: dict, ins: dict, out: Path, ledger: Ledger, p
                         recs.append(rec(2, "ok" if qc2.get("ok") else "convert_fail", usage2, qc2, t=t2 - t1))
                         final = recs[-1]["status"]
     except ApiError as e:
-        recs.append(rec(len(recs) + 1, "api_error", None, err=str(e)[:600], http=e.status, t=time.time() - t0))
-        final = "api_error"
+        # 内容审核拒绝（版权角色等）是模型的结果，不是故障：记为 refused、标记完成、不重抽
+        refused = e.status == 400 and any(k in str(e) for k in ("moderation", "PROHIBITED", "content_policy", "safety"))
+        final = "refused" if refused else "api_error"
+        recs.append(rec(len(recs) + 1, final, None, err=str(e)[:600], http=e.status, t=time.time() - t0))
     except Exception as e:  # noqa: BLE001
         recs.append(rec(len(recs) + 1, "crash", None, err=repr(e)[:600], t=time.time() - t0))
         final = "crash"
@@ -516,6 +522,7 @@ def main(argv=None):
     ap.add_argument("--yes", action="store_true", help="确认真正调用（花钱）")
     ap.add_argument("--mock", action="store_true", help="离线演练，不联网")
     ap.add_argument("--workers", type=int)
+    ap.add_argument("--max-jobs", type=int, help="本次最多跑几个任务（其余下次接着跑）")
     ap.add_argument("--config", type=Path, default=CONFIG)
     a = ap.parse_args(argv)
 
@@ -551,6 +558,9 @@ def main(argv=None):
         print("缺少输入图片：\n  " + "\n  ".join(missing))
         return 1
     todo, total = plan(cfg, jobs, out)
+    if a.max_jobs:
+        todo = todo[:a.max_jobs]
+        print(f"本次只跑前 {len(todo)} 个。")
     if not todo:
         return 0
     if not a.yes:

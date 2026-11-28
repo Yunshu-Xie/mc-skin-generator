@@ -23,6 +23,7 @@ from PIL import Image
 from . import layout as L
 
 UV_C = 16                 # 展开图模板：1 格 = 16 px
+_UV_OVER_BLUE = np.array([225, 236, 252])   # 展开图模板里外层区域的底色（layout.uv_template）
 BLANK = 238               # 三个通道都高于它 = 没上色（模板的白/浅灰）
 OK_UNIFORM, OK_BLANK = 0.90, 0.15   # 质检门槛：格内平涂 ≥90%，未上色 ≤15%
 
@@ -119,18 +120,6 @@ def _bbox_init(rgb: np.ndarray, s: int = 1):
             (sx, sx, left - g.X0 * sx, top - g.Y0 * sx),
             (sx, sx, left - g.X0 * sx, bot - (g.Y0 + fig_h) * sx),
             (1.0, 1.0, 0.0, 0.0)]
-
-
-def _uv_init(rgb: np.ndarray):
-    """展开图：底层的左上角是 (0, 0)，最底一行是第 64 行。由此估出起点（格子是正方形，sx = sy）。"""
-    ink = rgb.min(-1) < 225
-    rows = np.nonzero(ink.sum(1) >= 3)[0]
-    cols = np.nonzero(ink.sum(0) >= 3)[0]
-    if len(rows) < 10 or len(cols) < 10:
-        return None
-    top, bot, left = rows[0], rows[-1] + 1, cols[0]
-    s = (bot - top) / (64 * UV_C)
-    return s, s, float(left), float(top)
 
 
 def _search_from(rgb, cx, cy, cell, start, plan, out=None):
@@ -292,14 +281,16 @@ def convert_sheet(img: Image.Image, s: int = 1) -> tuple[Image.Image, dict]:
     qc["scale"] = s
     moved = [p for p in parts if abs(p["scale"] - 1) > 0.04 or abs(p["dx"]) > G.CELL / 2 or abs(p["dy"]) > G.CELL / 2]
     qc["parts_adjusted"] = moved          # 偏离模板的部件（记录下来，画廊里可以对照）
-    return G.views_to_skin(views), qc
+    skin = G.views_to_skin(views)
+    qc["seam"] = seam_score(skin)
+    return skin, qc
 
 
 # ---------------------------------------------------------------- 展开图
 
 
-def _uv_cells():
-    """标准方块 UV：每个部件 (x, y, 宽 w, 深 d, 高 h)；顶面/底面一行，四个侧面一行。"""
+def _uv_cells(s: int = 1):
+    """标准方块 UV 上所有有效格 (x, y, 是否外层)，按分辨率 s 细分（s=2 → 128×128）。"""
     parts = [(0, 0, 8, 8, 8), (16, 16, 8, 4, 12), (40, 16, 4, 4, 12), (32, 48, 4, 4, 12),
              (0, 16, 4, 4, 12), (16, 48, 4, 4, 12)]
     over = {(0, 0): (32, 0), (16, 16): (16, 32), (40, 16): (40, 32), (32, 48): (48, 48),
@@ -313,28 +304,83 @@ def _uv_cells():
             for j in range(h):                       # 四个侧面
                 for i in range(2 * (w + d)):
                     cells.add((bx + i, by + d + j, is_over))
-    return sorted(cells)
+    if s == 1:
+        return sorted(cells)
+    return sorted({(x * s + i, y * s + j, o) for x, y, o in cells for i in range(s) for j in range(s)})
 
 
-def convert_uv(img: Image.Image) -> tuple[Image.Image, dict]:
-    rgb = np.array(img.convert("RGB").resize((64 * UV_C, 64 * UV_C), Image.LANCZOS))
-    cells = _uv_cells()
+def _uv_inits(rgb: np.ndarray, s: int):
+    """展开图的对齐起点：底层左上角是 (0, 0)、最底一行是第 64·s 行（格子是正方形）；外加"不缩放"。"""
+    out = [(1.0, 1.0, 0.0, 0.0)]
+    ink = rgb.min(-1) < 225
+    rows = np.nonzero(ink.sum(1) >= 3)[0]
+    cols = np.nonzero(ink.sum(0) >= 3)[0]
+    if len(rows) >= 10 and len(cols) >= 10:
+        top, bot, left = rows[0], rows[-1] + 1, cols[0]
+        k = (bot - top) / (64 * s * UV_C)
+        out.insert(0, (k, k, float(left), float(top)))
+    return out
+
+
+def convert_uv(img: Image.Image, s: int = 1) -> tuple[Image.Image, dict]:
+    """展开图 → 皮肤。模板画布 = 64·s·16 px（s=1 → 1024，s=2 → 2048），1 格 = 16 px。"""
+    n = 64 * s
+    rgb = np.array(img.convert("RGB").resize((n * UV_C, n * UV_C), Image.LANCZOS))
+    cells = _uv_cells(s)
     base_idx = [k for k, c in enumerate(cells) if not c[2]]
     cx = np.array([c[0] * UV_C for c in cells], float)
     cy = np.array([c[1] * UV_C for c in cells], float)
     # 对齐只用底层格（外层大多该留白）
-    mean_b, sd_b, align = _align(rgb, cx[base_idx], cy[base_idx], UV_C, _uv_init(rgb))
+    mean_b, sd_b, align = _align(rgb, cx[base_idx], cy[base_idx], UV_C, _uv_inits(rgb, s))
     g = _Grid(rgb)
     mean, _ = g.stats(cx * align["sx"] + align["ox"], cy * align["sy"] + align["oy"],
                       UV_C * align["sx"], UV_C * align["sy"])
     col = _merge_palette(np.clip(np.round(mean), 0, 255).astype(np.uint8))
-    s = np.zeros((64, 64, 4), np.uint8)
+    sk = np.zeros((n, n, 4), np.uint8)
     for (x, y, over), v, m in zip(cells, col, mean):
-        if over and m.min() > BLANK:      # 外层留白（白或浅灰）= 透明
+        # 外层留白 = 透明：白、模板浅灰，或模板外层的浅蓝（模型常原样留着它）
+        if over and (m.min() > BLANK or np.abs(m - _UV_OVER_BLUE).max() < 20):
             continue
-        s[y, x, :3], s[y, x, 3] = v, 255
-    col_b = col[base_idx]
-    return Image.fromarray(s, "RGBA"), _qc("uv", mean_b, sd_b, col_b, align, img.size)
+        sk[y, x, :3], sk[y, x, 3] = v, 255
+    skin = Image.fromarray(sk, "RGBA")
+    qc = _qc("uv", mean_b, sd_b, col[base_idx], align, img.size)
+    qc["scale"] = s
+    qc["seam"] = seam_score(skin)
+    return skin, qc
+
+
+# ---------------------------------------------------------------- 接缝
+_SEAMS = {  # 侧面区域, (相邻正面区域, 正面上的边列), (相邻背面区域, 背面上的边列)；64 单位
+    "head_R": ((0, 8, 8, 8), ((8, 8, 8, 8), 0), ((24, 8, 8, 8), 7)),
+    "head_L": ((16, 8, 8, 8), ((8, 8, 8, 8), 7), ((24, 8, 8, 8), 0)),
+    "arm_R": ((40, 20, 4, 12), ((44, 20, 4, 12), 0), ((52, 20, 4, 12), 3)),
+    "arm_L": ((40, 52, 4, 12), ((36, 52, 4, 12), 3), ((44, 52, 4, 12), 0)),
+    "leg_R": ((0, 20, 4, 12), ((4, 20, 4, 12), 0), ((12, 20, 4, 12), 3)),
+    "leg_L": ((24, 52, 4, 12), ((20, 52, 4, 12), 3), ((28, 52, 4, 12), 0)),
+}
+
+
+def seam_score(skin: Image.Image) -> dict:
+    """正面/背面与侧面交界处，两侧颜色的平均差（各通道最大差，0–255，越小越连贯）。
+
+    参考：社区优质皮肤头部约 23、四肢约 11–16；Seedream 四视图版头部约 98。
+    """
+    a = np.array(skin.convert("RGBA")).astype(int)
+    s = a.shape[1] // 64
+    out = {}
+    for name, (side, (fr, fc), (bk, bc)) in _SEAMS.items():
+        def column(reg, c):
+            x, y, w, h = [v * s for v in reg]
+            return a[y:y + h, x + c * s + (0 if c == 0 else s - 1), :3]
+        sw = side[2]
+        f_idx, b_idx = (sw - 1, 0) if name.endswith("R") else (0, sw - 1)
+        d = (np.abs(column(fr, fc) - column(side, f_idx)).max(-1).mean()
+             + np.abs(column(bk, bc) - column(side, b_idx)).max(-1).mean()) / 2
+        out[name] = round(float(d), 1)
+    out["head"] = round((out["head_R"] + out["head_L"]) / 2, 1)
+    out["all"] = round(float(np.mean([out[k] for k in _SEAMS])), 1)
+    return out
+
 
 # ---------------------------------------------------------------- 像素 JSON
 
@@ -424,12 +470,11 @@ def convert(kind: str, data, k: int = 1) -> tuple[Image.Image | None, dict]:
         return convert_json(data, k)
     if kind == "sheet":
         return convert_sheet(data, k)
-    if k != 1:
-        raise NotImplementedError("展开图（uv）暂只支持 64×64")
     if kind == "uv":
-        return convert_uv(data)
-    if kind == "json":
-        return convert_json(data)
+        return convert_uv(data, k)
+    if kind == "render":
+        from .convert3d import convert_render_kind
+        return convert_render_kind(data, k)
     raise ValueError(kind)
 
 

@@ -1,0 +1,39 @@
+{
+  "_说明": "接缝标注 A/B（2026-11-28）：Seedream 5.5 × 钢铁侠/哈利 × S1A（无标注）/S1B（接缝色条+朝向箭头）× 2 张。两组示例都是 s029 马里奥（64 皮肤画在 128 四视图上）+ 马里奥原画 + 游戏内正面/斜侧面。",
+  "phase": "screen_seam",
+  "budget_usd": 15,
+  "reps": 2,
+  "inputs": {
+    "refs_dir": "skins/_runs/xmodel/inputs/refs",
+    "template_128": "prompts/v1/template_128.png",
+    "template_128_marked": "prompts/v1/template_128_marked.png",
+    "example_128_plain": "skins/_runs/xmodel/example_mario_128_plain.png",
+    "example_128_marked": "skins/_runs/xmodel/example_mario_128_marked.png",
+    "mario_art": "skins/_runs/xmodel/inputs/mario_art",
+    "example_ingame": "skins/_runs/xmodel/example_mario_ingame.png"
+  },
+  "characters": {
+    "ironman": "Iron Man",
+    "harry": "Harry Potter"
+  },
+  "image_prompts": [
+    "S1A",
+    "S1B"
+  ],
+  "text_prompts": [],
+  "image_models": [
+    {
+      "id": "bytedance-seed/seedream-5-5",
+      "est_usd": 0.08,
+      "params": {
+        "resolution": "2K"
+      }
+    }
+  ],
+  "text_models": [],
+  "aspect_ratio": {
+    "sheet": "3:2",
+    "uv": "1:1"
+  },
+  "workers": 3
+}

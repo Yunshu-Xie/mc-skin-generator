@@ -1,0 +1,36 @@
+{
+  "_说明": "固定机位渲染 R1（2026-11-28，借 BLOCK 论文思路）：Seedream 5.5 × 钢铁侠/哈利 × R1 × 2 张。模型给固定机位的灰色 3D 人物上色（左前右斜侧 / 右后左斜侧），convert3d 按已知机位收回 128 皮肤（看不见的面用相邻边缘补）。主要看：①两格剪影是否贴合模板（IoU≥0.85）；②转换后皮肤重新渲染是否与模型原图一致；③侧面是否成为自然的盒子侧面。不重跑，拒绝计为结果。",
+  "phase": "screen_render",
+  "budget_usd": 15,
+  "reps": 2,
+  "inputs": {
+    "refs_dir": "skins/_runs/xmodel/inputs/refs",
+    "template_render": "prompts/v1/template_render.png",
+    "example_render": "skins/_runs/xmodel/example_mario_render.png",
+    "mario_art": "skins/_runs/xmodel/inputs/mario_art"
+  },
+  "characters": {
+    "ironman": "Iron Man",
+    "harry": "Harry Potter"
+  },
+  "image_prompts": [
+    "R1"
+  ],
+  "text_prompts": [],
+  "image_models": [
+    {
+      "id": "bytedance-seed/seedream-5-5",
+      "est_usd": 0.08,
+      "params": {
+        "resolution": "2K"
+      }
+    }
+  ],
+  "text_models": [],
+  "aspect_ratio": {
+    "sheet": "3:2",
+    "uv": "1:1",
+    "render": "3:2"
+  },
+  "workers": 3
+}
