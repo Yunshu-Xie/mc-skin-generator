@@ -4,11 +4,18 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-照片 → Minecraft 皮肤：上传图片，AI **只**判断语义（各部位在照片里的 bbox + 角色颜色），像素全部由一条真实的图像处理管线从照片本身推导，输出 64×64 PNG + 3D 预览 + 下载。FastAPI 后端，原生 HTML/JS 前端。
+角色图 / 照片 → Minecraft 皮肤。仓库里有两条路线：
 
-**读代码前先读 `docs/ARCHITECTURE.md`** —— 它解释了每个设计决策背后的原因，这里只列结构。
+1. **生图模型路线（当前主线，`tools/xmodel/`）**：生图模型给一个固定机位的灰色 3D 人物上色
+   （`render3d.py` 渲染模板），`convert3d.py` 按已知机位把像素回投到皮肤格子。
+   实验由 `tools/xmodel/run.py` 驱动，配置在 `prompts/v1/xmodel_*.json`，提示词全文在
+   `tools/xmodel/prompts.py`。路线演变和失败原因见 `docs/ROUTES.md`。
+2. **照片管线（早期方案，`app/`）**：AI **只**判断语义（各部位在照片里的 bbox + 角色颜色），
+   像素由一条真实的图像处理管线从照片本身推导，默认输出 128×128（另附 64×64 兜底）+ 3D 预览 + 下载。
+   FastAPI 后端，原生 HTML/JS 前端。**读 `app/` 的代码前先读 `docs/ARCHITECTURE.md`。**
 
-一句话版：旧管线让模型逐像素画 8×8 的脸，而语言模型没有像素级空间精度，这是"精细度上不去"的根本原因；现在模型只回答"东西在哪、是什么颜色"，像素由 `app/imaging` 计算。
+照片管线的一句话版：旧管线让模型逐像素画 8×8 的脸，而语言模型没有像素级空间精度；
+改成模型只回答"东西在哪、是什么颜色"，像素由 `app/imaging` 计算。
 
 ## Common Commands
 
@@ -29,6 +36,11 @@ python3 tools/compare.py --demo --eyes 0.385,0.210,0.615,0.250
 python3 tools/compare.py photo.jpg --face 0.38,0.05,0.66,0.27 --eyes 0.43,0.16,0.65,0.19
 python3 tools/compare.py photo.jpg --ai     # 走真实 vision 调用
 
+# 生图模型路线（需要 .env 里的 OPENROUTER_API_KEY）
+python3 -m tools.xmodel.run plan --config prompts/v1/xmodel_render.json   # 只估价，不调用
+python3 -m tools.xmodel.run run  --config prompts/v1/xmodel_render.json --yes
+pytest tests/test_xmodel_render3d.py -v                                  # 渲染↔皮肤往返测试
+
 # Lint
 ruff check . && ruff format .
 ```
@@ -37,6 +49,7 @@ ruff check . && ruff format .
 
 `.env`：
 
+- `OPENROUTER_API_KEY` — 生图模型路线（`tools/xmodel`）调用 OpenRouter 用；照片管线不需要
 - `GEMINI_API_KEY` — Google AI Studio 的 API Key（https://aistudio.google.com/apikey）。**留空则整条管线走离线默认版式**，仍然可以跑通，方便本地开发和测试
 - `GEMINI_BASE_URL` — Gemini 的 OpenAI 兼容端点
 - `GEMINI_MODEL_FLASH` / `GEMINI_MODEL_FLASH_LITE` / `GEMINI_DEFAULT_MODEL` — 逐请求用 `ai_model` 字段（`"flash"` / `"flash-lite"`）选择
@@ -47,6 +60,18 @@ ruff check . && ruff format .
 `app/config.py` 通过 pydantic-settings 读取。
 
 ## Architecture
+
+### `tools/xmodel/` —— 生图模型路线（当前主线）
+- **`render3d.py`** — 玩家模型（头 8³、身体 8×12×4、四肢 4×12×4，单位 = 64 皮肤的 1 像素）的正交渲染器。
+  双格：前右斜侧 + 后左斜侧，默认 yaw 30° / pitch 20°。同时输出每个像素对应的皮肤格子（ID 图）
+- **`convert3d.py`** — 生成图剪影对齐模板（缩放 + 平移，IoU 最大）→ 按 ID 图只取格子中心像素的中位数、
+  除掉模板的固定明暗 → 看不见的面（四肢内侧、身体侧面、底面，约 32%）用相邻可见面的边缘色补
+- **`prompts.py`** — 全部提示词与每个提示词附带的图片键名；`OUTPUT` 决定输出走哪个转换器
+  （`sheet` 四视图 / `uv` 展开图 / `json` 像素 JSON / `render` 3D 回投）
+- **`convert.py`** — 四视图、展开图、JSON 的转换器与 `seam_score`；`convert()` 按类型分派
+- **`layout.py`** — 四视图 / 展开图模板与示例图的生成
+- **`run.py`** — 实验驱动：估价（`plan`）、并行调用、预算上限、拒绝记录（内容审核拒绝记为 `refused`，不重跑）、画廊
+- 实验输出写到 `skins/_runs/xmodel/<phase>/`（被 gitignore；参考图版权归原权利人，不进仓库）
 
 ### `app/imaging/` —— 纯图像科学
 无 AI、无 Web、无 Minecraft，进出都是 numpy 数组，全部可数值测试。

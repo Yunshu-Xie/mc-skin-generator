@@ -1,4 +1,5 @@
-"""提示词全文（与 prompts/v1/CANDIDATES.md 同步；改这里就要改那里）。
+"""提示词全文（唯一正本）。v1 的 I0–I4、T1–T3 与 prompts/v1/CANDIDATES.md 同步；
+之后加入的提示词只在这里有全文，CANDIDATES.md 末尾的表只列编号、改动与配置。
 
 每个提示词 = 文字 + 按顺序发送的图片。图片用键名表示，由 run.py 换成实际文件：
   ref         目标角色参考图（Image 1）
