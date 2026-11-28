@@ -49,3 +49,31 @@ def test_roundtrip_rescaled_and_resized():
         return big.resize((2048, 1366), Image.BILINEAR)
 
     _check(1, perturb, max_wrong=0.02)
+
+
+def test_partially_hidden_faces_are_filled_from_their_own_face():
+    """头比身体厚，固定机位下会挡住身体正面最上面一排。这类格子必须从同一面补色，
+    不能留成黑色（曾导致游戏里脖子上一道黑线）。每个面涂一种颜色，转换后每个
+    部分可见的面都应该整面同色。"""
+    s = 2
+    rig = Rig(s=s)
+    rng = np.random.default_rng(1)
+    a = np.zeros((64 * s, 64 * s, 4), np.uint8)
+    colours = {}
+    for part, faces in _face_regions(s).items():
+        for name, (x, y, w, h) in faces.items():
+            c = rng.integers(40, 220, size=3)
+            a[y : y + h, x : x + w, :3] = c
+            a[y : y + h, x : x + w, 3] = 255
+            colours[(part, name)] = c
+    out, _qc, known = convert_render(rig.render(Image.fromarray(a)), rig)
+    b = np.array(out).astype(int)
+    checked = 0
+    for (part, name), c in colours.items():
+        x, y, w, h = _face_regions(s)[part][name]
+        k = known[y : y + h, x : x + w]
+        if k.any() and not k.all():
+            err = np.abs(b[y : y + h, x : x + w, :3] - c).max()
+            assert err <= 12, (part, name, err)
+            checked += 1
+    assert checked >= 4  # 身体正/背面、手臂、腿侧面都有部分被挡住的情况
