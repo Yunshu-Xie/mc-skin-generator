@@ -177,3 +177,19 @@ def labelled(
     for k, n in enumerate(notes):
         d.text((k * cam.W + 30, 60), n, fill=(110, 110, 125), font=fs)
     return im
+
+
+if __name__ == "__main__":
+    # 生成 R1 用的模板与示例图：
+    #   python -m tools.xmodel.render3d template prompts/v1/template_render.png
+    #   python -m tools.xmodel.render3d example <示例皮肤.png> <输出.png>
+    import sys
+
+    cmd, *args = sys.argv[1:]
+    rig = Rig(s=1)
+    if cmd == "template":
+        rig.render(None, blank=(226, 226, 232), grid=True).save(args[0])
+    elif cmd == "example":
+        rig.render(Image.open(args[0])).save(args[1])
+    else:
+        raise SystemExit("用法：template <out.png> | example <skin.png> <out.png>")
