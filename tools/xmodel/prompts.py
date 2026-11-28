@@ -12,12 +12,29 @@
   I2 的"写规划"改为"先想好、不要写进图里"；I3 第二轮的"列出三处差别"同理。
   文本轨 T2/T3 照原样要求写出来。
 """
+
 from __future__ import annotations
 
-TRACK = {"I0": "image", "I1": "image", "I2": "image", "I3": "image", "I4": "image",
-         "T1": "text", "T2": "text", "T3": "text"}
-OUTPUT = {"I0": "sheet", "I1": "sheet", "I2": "sheet", "I3": "sheet", "I4": "uv",
-          "T1": "json", "T2": "json", "T3": "json"}
+TRACK = {
+    "I0": "image",
+    "I1": "image",
+    "I2": "image",
+    "I3": "image",
+    "I4": "image",
+    "T1": "text",
+    "T2": "text",
+    "T3": "text",
+}
+OUTPUT = {
+    "I0": "sheet",
+    "I1": "sheet",
+    "I2": "sheet",
+    "I3": "sheet",
+    "I4": "uv",
+    "T1": "json",
+    "T2": "json",
+    "T3": "json",
+}
 TWO_ROUNDS = {"I3", "T3"}
 
 I0 = """我现在希望自己给 minecraft 制作一款皮肤，我会给你一张高清图片（Image 1），
@@ -148,10 +165,14 @@ def build(pid: str, rnd: int = 1) -> tuple[str, list[str]]:
             return T3_R2, ["render"]
         raise ValueError(f"{pid} has no round 2")
     table = {
-        "I0": (I0, STD_IMAGES), "I1": (I1, STD_IMAGES), "I2": (I2, STD_IMAGES),
+        "I0": (I0, STD_IMAGES),
+        "I1": (I1, STD_IMAGES),
+        "I2": (I2, STD_IMAGES),
         "I3": (I1, STD_IMAGES),
         "I4": (I4, ["ref", "template_uv", "example_uv", "mario_art"]),
-        "T1": (T1, STD_IMAGES), "T2": (T2, STD_IMAGES), "T3": (T1, STD_IMAGES),
+        "T1": (T1, STD_IMAGES),
+        "T2": (T2, STD_IMAGES),
+        "T3": (T1, STD_IMAGES),
     }
     return table[pid]
 
@@ -169,10 +190,12 @@ Image 3 is the standard 64×64 version of this sheet, filled in for Mario. Image
 is the Mario artwork that Image 3 was made from. Your sheet has twice the
 resolution of Image 3: use the extra cells for finer detail, not just bigger blocks."""
 
-JSON_RULE_128 = (JSON_RULE.replace("[32 strings, each 16 characters]", "[64 strings, each 32 characters]")
-                 .replace("[32 strings, each 8 characters]", "[64 strings, each 16 characters]"))
-RULES_2_8_128 = (RULES_2_8.replace("The head is 8×8 cells", "The head is 16×16 cells")
-                 .replace("The face is only 8×8 cells", "The face is only 16×16 cells"))
+JSON_RULE_128 = JSON_RULE.replace(
+    "[32 strings, each 16 characters]", "[64 strings, each 32 characters]"
+).replace("[32 strings, each 8 characters]", "[64 strings, each 16 characters]")
+RULES_2_8_128 = RULES_2_8.replace("The head is 8×8 cells", "The head is 16×16 cells").replace(
+    "The face is only 8×8 cells", "The face is only 16×16 cells"
+)
 T1_128 = f"{HEAD_128}\n\n{FILL_TEXT}\n\nRules\n{JSON_RULE_128}\n{RULES_2_8_128}"
 
 STD_IMAGES_128 = ["ref", "template_128", "example", "mario_art"]
@@ -248,7 +271,7 @@ F0P = f"""{FRIEND_ORIGINAL_P}
 
 TRACK.update({"I0P": "image", "I1P": "image", "T1P": "text", "F0P": "text"})
 OUTPUT.update({"I0P": "sheet", "I1P": "sheet", "T1P": "json", "F0P": "json"})
-SCALE = {"I0P": 2, "I1P": 2, "T1P": 2, "F0P": 2}      # 这些提示词固定 128
+SCALE = {"I0P": 2, "I1P": 2, "T1P": 2, "F0P": 2}  # 这些提示词固定 128
 
 
 def build_k(pid: str, rnd: int = 1, k: int = 1) -> tuple[str, list[str]]:
@@ -271,12 +294,16 @@ def build_k(pid: str, rnd: int = 1, k: int = 1) -> tuple[str, list[str]]:
 #   U0P：同学原版 + 最小改动；U1P：我写的规则版（针对接缝、侧面、外层重写）。
 STD_IMAGES_UV128 = ["ref", "uv_template_128", "mario_art", "example_ingame", "example_uv_128"]
 
-U0P = FRIEND_ORIGINAL.replace(
-    "（原画为\nImage 4，结果为 Image 3）",
-    "（原画为\nImage 3，结果为 Image 5，Image 4 是它在游戏里的样子）") + """
+U0P = (
+    FRIEND_ORIGINAL.replace(
+        "（原画为\nImage 4，结果为 Image 3）",
+        "（原画为\nImage 3，结果为 Image 5，Image 4 是它在游戏里的样子）",
+    )
+    + """
 尺寸采用 128×128 高清皮肤，直接画成皮肤展开图：按 Image 2 的展开图模板来画，保持模板的布局和
 格子，一格就是皮肤上的一个像素。Image 5 是 64×64 的皮肤，每个像素在图上占 2×2 格；你的分辨率
 是它的两倍。"""
+)
 
 U1P = """You are designing a Minecraft Java Edition player skin for the character in Image 1,
 as a 128×128 HD skin texture.
@@ -357,10 +384,17 @@ _RULE9 = """9. The figure is made of boxes, and each side view shows the side of
    side is on the right; in the LEFT view it is on the left."""
 
 S1A = f"{_HEAD_S1}\n\n{FILL_128P}\n\nRules\n{RULE1_128P}\n{RULES_2_8_128P}\n{_RULE9}"
-S1B = (f"{_HEAD_S1}\n{_STRIPS}\n\n{FILL_128P}\n\nRules\n{RULE1_128P}\n{RULES_2_8_128P}\n"
-       + _RULE9.replace("must continue round the corner.", "must continue round the corner — across\n   the same-colour strips."))
-S1B = S1B.replace("No shadow, outline, border,\n   text or extra figures.",
-                  "No shadow, outline, border,\n   text or extra figures; you may keep or drop the coloured strips and arrows.")
+S1B = (
+    f"{_HEAD_S1}\n{_STRIPS}\n\n{FILL_128P}\n\nRules\n{RULE1_128P}\n{RULES_2_8_128P}\n"
+    + _RULE9.replace(
+        "must continue round the corner.",
+        "must continue round the corner — across\n   the same-colour strips.",
+    )
+)
+S1B = S1B.replace(
+    "No shadow, outline, border,\n   text or extra figures.",
+    "No shadow, outline, border,\n   text or extra figures; you may keep or drop the coloured strips and arrows.",
+)
 
 TRACK.update({"S1A": "image", "S1B": "image"})
 OUTPUT.update({"S1A": "sheet", "S1B": "sheet"})

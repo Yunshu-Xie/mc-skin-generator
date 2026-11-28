@@ -1,10 +1,12 @@
 """Claude 自测：让"冷启动"的子任务（看不到对话、笔记、记忆）按与 API 模型相同的提示词作答。
 
-prepare：为每次运行建一个中性编号的目录 runs/rNN/，放 image1..4.png 和 task.txt（发给子任务的完整文字）。
+prepare：为每次运行建一个中性编号的目录 runs/rNN/，
+         放 image1..4.png 和 task.txt（发给子任务的完整文字）。
 collect：读回各目录的 answer.txt，用同一个转换器出皮肤，汇总成 selftest.json。
 
 子任务拿到的文字 = 一段固定的"怎么读图、写到哪"说明 + 与 API 完全相同的提示词。
 """
+
 from __future__ import annotations
 
 import json
@@ -42,7 +44,8 @@ reply to {answer} with the Write tool (same rules as before), then reply: done.
 
 
 def prepare(plan: list[dict], ins: dict, root: Path) -> list[dict]:
-    """plan 每项 {char, pid, model, rep}。返回带目录和发给子任务文字的清单（顺序已打乱，编号不透露条件）。"""
+    """plan 每项 {char, pid, model, rep}。返回带目录和发给子任务文字的清单
+    （顺序已打乱，编号不透露条件）。"""
     rng = np.random.default_rng(20261122)
     order = rng.permutation(len(plan))
     out = []
@@ -57,7 +60,9 @@ def prepare(plan: list[dict], ins: dict, root: Path) -> list[dict]:
             dst = d / f"image{j}.png"
             Image.open(src).convert("RGB").save(dst)
             lines.append(f"Image {j}: {dst}")
-        task = WRAP.format(n=len(keys), images="\n".join(lines), answer=d / "answer.txt", prompt=text)
+        task = WRAP.format(
+            n=len(keys), images="\n".join(lines), answer=d / "answer.txt", prompt=text
+        )
         (d / "task.txt").write_text(task, encoding="utf-8")
         item.update(run=d.name, dir=str(d))
         out.append(item)
@@ -99,7 +104,9 @@ def collect(root: Path, usage: dict) -> list[dict]:
             continue
         k = item.get("k", 1)
         skin, qc = C.convert_json(ans.read_text(encoding="utf-8"), k)
-        item.update(status="ok" if qc.get("ok") else "convert_fail", qc=qc, **usage.get(item["run"], {}))
+        item.update(
+            status="ok" if qc.get("ok") else "convert_fail", qc=qc, **usage.get(item["run"], {})
+        )
         if skin is not None:
             skin.save(d / "skin.png")
             L.geo(k).render_sheet(skin).save(d / "sheet.png")
@@ -110,10 +117,15 @@ def collect(root: Path, usage: dict) -> list[dict]:
             by.setdefault((it["char"], it["pid"], it["model"]), []).append(it)
     for key, its in by.items():
         if len(its) == 2:
-            a = _agreement(Image.open(Path(its[0]["dir"]) / "skin.png"), Image.open(Path(its[1]["dir"]) / "skin.png"))
+            a = _agreement(
+                Image.open(Path(its[0]["dir"]) / "skin.png"),
+                Image.open(Path(its[1]["dir"]) / "skin.png"),
+            )
             for it in its:
                 it["agreement_with_repeat"] = round(a, 3)
-    (root / "selftest.json").write_text(json.dumps(plan, ensure_ascii=False, indent=1), encoding="utf-8")
+    (root / "selftest.json").write_text(
+        json.dumps(plan, ensure_ascii=False, indent=1), encoding="utf-8"
+    )
     return plan
 
 
