@@ -109,3 +109,13 @@ def test_roundtrip_slim():
         assert (np.abs(a[..., :3] - b[..., :3]).max(-1) > 12)[vis].mean() <= 0.01
         # slim 右臂背面右边那一列（64 坐标 x=54..55, y=20..31）不属于任何面，必须透明
         assert (b[20 * s : 32 * s, 54 * s : 56 * s, 3] == 0).all()
+
+
+def test_character_notes_appended_only_when_given():
+    from tools.xmodel import run
+
+    assert run.with_notes("P", {}, "a") == "P"
+    assert run.with_notes("P", {"character_notes": {"b": "x"}}, "a") == "P"
+    assert run.with_notes("P", {"character_notes": {"a": " white beret "}}, "a").endswith(
+        "Character notes (must be kept): white beret"
+    )

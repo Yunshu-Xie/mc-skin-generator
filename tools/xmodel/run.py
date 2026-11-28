@@ -452,6 +452,13 @@ def skin_scale(cfg: dict, pid: str) -> int:
     return k
 
 
+def with_notes(text: str, cfg: dict, char: str) -> str:
+    """配置里的 character_notes：为某个角色补一两句必须保留的特征（如"白色贝雷帽"），
+    拼在提示词末尾。没写就原样返回，旧实验不受影响。"""
+    note = (cfg.get("character_notes") or {}).get(char)
+    return f"{text}\n\nCharacter notes (must be kept): {note.strip()}" if note else text
+
+
 def skin_model(pid: str) -> str:
     """皮肤体型：classic（手臂 4 像素）或 slim（3 像素），由提示词对应的模板决定。"""
     return P.SKIN_MODEL.get(pid, "classic")
@@ -526,6 +533,7 @@ def run_job(job: Job, client, cfg: dict, ins: dict, out: Path, ledger: Ledger, p
     try:
         k = P.SCALE.get(job.pid, 1)  # 提示词的布局倍数
         text, keys = P.build_k(job.pid, 1, k)
+        text = with_notes(text, cfg, job.char)
         sk = skin_scale(cfg, job.pid)  # 转换出的皮肤倍数
         messages = None
         if job.track == "image":
