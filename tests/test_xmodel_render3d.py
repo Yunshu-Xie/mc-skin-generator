@@ -77,3 +77,20 @@ def test_partially_hidden_faces_are_filled_from_their_own_face():
             assert err <= 12, (part, name, err)
             checked += 1
     assert checked >= 4  # 身体正/背面、手臂、腿侧面都有部分被挡住的情况
+
+
+def test_render_outputs_128_with_64_companion(tmp_path):
+    """3D 渲染路线：默认存 128 皮肤并附带 64 版；skin_scale=1 时主皮肤就是 64。"""
+    from tools.xmodel import run
+
+    skin = _random_skin(2)
+    raw = Rig(s=2).render(skin)
+    s128, _ = run._save_outputs(tmp_path, "a", "render", raw, 2)
+    assert s128.size == (128, 128)
+    assert Image.open(tmp_path / "a_skin64.png").size == (64, 64)
+    s64, _ = run._save_outputs(tmp_path, "b", "render", raw, 1)
+    assert s64.size == (64, 64)
+    assert not (tmp_path / "b_skin64.png").exists()
+    assert run.skin_scale({"skin_scale": 1}, "R1") == 1
+    assert run.skin_scale({}, "R1") == 2
+    assert run.skin_scale({"skin_scale": 1}, "S1A") == 2  # 四视图的倍数由提示词决定，不受影响

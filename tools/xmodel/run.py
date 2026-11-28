@@ -6,6 +6,7 @@
     python -m tools.xmodel.run run --yes --chars ironman --prompts I1 T1   # 冒烟测试：每个模型 1 次
     python -m tools.xmodel.run reconvert            # 转换器改后用已保存的输出重新转换（不花钱）
     python -m tools.xmodel.run gallery              # 重新生成画廊页
+    python -m tools.xmodel.run reconvert --skin-scale 1   # 3D 渲染路线改出 64×64 皮肤（不花钱）
     python -m tools.xmodel.run run --mock --yes     # 离线演练：假模型，不联网，用来检查流程
     python -m tools.xmodel.run export-manual        # 给免费网页版准备复制粘贴包
     python -m tools.xmodel.run ingest               # 把网页版拿到的结果入账、转换、进画廊
@@ -440,10 +441,24 @@ def _charged(usage: dict, est: float) -> float:
     return float(c) if isinstance(c, (int, float)) else est
 
 
+def skin_scale(cfg: dict, pid: str) -> int:
+    """转换出的皮肤用几倍分辨率（1 = 64×64，2 = 128×128）。
+
+    四视图 / 展开图 / JSON 的格子数由提示词决定，只能按提示词的倍数转换；
+    3D 渲染（R1）与皮肤分辨率无关，配置里的 skin_scale 或命令行 --skin-scale 可以改。"""
+    k = P.SCALE.get(pid, 1)
+    if P.OUTPUT[pid] == "render":
+        return int(cfg.get("skin_scale", k))
+    return k
+
+
 def _save_outputs(
     out: Path, stem: str, kind: str, raw, k: int = 1
 ) -> tuple[Image.Image | None, dict]:
-    """保存模型原始输出、转换出的皮肤、皮肤画回的四视图。"""
+    """保存模型原始输出、转换出的皮肤、皮肤画回的预览。
+
+    3D 渲染的输出另存一份 64×64（*_skin64.png）：原版 Java 只认 64×64，
+    而同一张渲染图可以直接按 64 的格子重新取色，不用再调用模型。"""
     if kind == "json":
         (out / f"{stem}.txt").write_text(raw, encoding="utf-8")
     else:
@@ -455,6 +470,9 @@ def _save_outputs(
             from .convert3d import preview
 
             preview(skin).save(out / f"{stem}_sheet.png")
+            if k != 1:
+                skin64, _ = C.convert(kind, raw, 1)
+                skin64.save(out / f"{stem}_skin64.png")
         else:
             L.render_sheet(skin).save(out / f"{stem}_sheet.png")
     return skin, qc
@@ -501,8 +519,9 @@ def run_job(job: Job, client, cfg: dict, ins: dict, out: Path, ledger: Ledger, p
 
     final = "ok"
     try:
-        k = P.SCALE.get(job.pid, 1)
+        k = P.SCALE.get(job.pid, 1)  # 提示词的布局倍数
         text, keys = P.build_k(job.pid, 1, k)
+        sk = skin_scale(cfg, job.pid)  # 转换出的皮肤倍数
         messages = None
         if job.track == "image":
             raw, usage = client.image(job.model["id"], text, imgs(keys, {}), aspect, params)
@@ -518,7 +537,7 @@ def run_job(job: Job, client, cfg: dict, ins: dict, out: Path, ledger: Ledger, p
             final = "no_output"
         else:
             skin, qc = _save_outputs(
-                out, job.slug + ("__r1" if job.calls == 2 else ""), kind, raw, k
+                out, job.slug + ("__r1" if job.calls == 2 else ""), kind, raw, sk
             )
             recs.append(rec(1, "ok" if qc.get("ok") else "convert_fail", usage, qc, t=t1 - t0))
             final = recs[-1]["status"]
@@ -553,7 +572,7 @@ def run_job(job: Job, client, cfg: dict, ins: dict, out: Path, ledger: Ledger, p
                         recs.append(rec(2, "no_output", usage2, t=t2 - t1))
                         final = "no_output"
                     else:
-                        _, qc2 = _save_outputs(out, job.slug, kind, raw2, k)
+                        _, qc2 = _save_outputs(out, job.slug, kind, raw2, sk)
                         recs.append(
                             rec(
                                 2, "ok" if qc2.get("ok") else "convert_fail", usage2, qc2, t=t2 - t1
@@ -632,9 +651,17 @@ def main(argv=None):
     ap.add_argument("--workers", type=int)
     ap.add_argument("--max-jobs", type=int, help="本次最多跑几个任务（其余下次接着跑）")
     ap.add_argument("--config", type=Path, default=CONFIG)
+    ap.add_argument(
+        "--skin-scale",
+        type=int,
+        choices=[1, 2],
+        help="3D 渲染路线输出的皮肤分辨率：1 = 64×64，2 = 128×128（默认取配置里的 skin_scale）",
+    )
     a = ap.parse_args(argv)
 
     cfg = load_config(a.config)
+    if a.skin_scale:
+        cfg["skin_scale"] = a.skin_scale
     phase = cfg["phase"] + ("_mock" if a.mock else "")
     out = ROOT / "skins/_runs/xmodel" / phase
     out.mkdir(parents=True, exist_ok=True)
@@ -647,7 +674,7 @@ def main(argv=None):
         plan(cfg, jobs, out)
         return 0
     if a.cmd == "reconvert":
-        return reconvert(out)
+        return reconvert(out, cfg)
     if a.cmd in ("gallery", "ingest", "export-manual"):
         if a.cmd == "export-manual":
             if missing:
@@ -656,7 +683,7 @@ def main(argv=None):
             export_manual(cfg, ins, a.chars, a.prompts, out)
             return 0
         if a.cmd == "ingest":
-            ingest(out, phase)
+            ingest(out, phase, cfg)
         from .gallery import build_gallery
 
         print(build_gallery(out, cfg))
@@ -809,7 +836,7 @@ def export_manual(cfg, ins, jobs_chars, prompts, out: Path):
     )
 
 
-def ingest(out: Path, phase: str):
+def ingest(out: Path, phase: str, cfg: dict):
     """把手动拿到的结果（inbox/ 里）当作正式结果入账：转换、写 done.json、记 0 成本。"""
     inbox = out / "inbox"
     n = 0
@@ -824,7 +851,7 @@ def ingest(out: Path, phase: str):
             continue
         kind = P.OUTPUT[pid]
         raw = f.read_text(encoding="utf-8") if f.suffix == ".txt" else Image.open(f)
-        _, qc = _save_outputs(out, slug, kind, raw, P.SCALE.get(pid, 1))
+        _, qc = _save_outputs(out, slug, kind, raw, skin_scale(cfg, pid))
         rec = {
             "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "phase": phase,
@@ -851,7 +878,7 @@ def ingest(out: Path, phase: str):
     print(f"入账 {n} 个手动结果。")
 
 
-def reconvert(out: Path):
+def reconvert(out: Path, cfg: dict):
     n = 0
     for p in sorted(out.glob("*.done.json")):
         slug = p.name[: -len(".done.json")]
@@ -861,7 +888,7 @@ def reconvert(out: Path):
             src = out / (stem + (".txt" if kind == "json" else ".png"))
             if src.exists():
                 raw = src.read_text(encoding="utf-8") if kind == "json" else Image.open(src)
-                _, qc = _save_outputs(out, stem, kind, raw, P.SCALE.get(pid, 1))
+                _, qc = _save_outputs(out, stem, kind, raw, skin_scale(cfg, pid))
                 (out / f"{stem}.qc.json").write_text(
                     json.dumps(qc, ensure_ascii=False), encoding="utf-8"
                 )
