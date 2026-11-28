@@ -16,22 +16,61 @@
 断点续传：已存在的 png 跳过，重跑只补缺的。
 礼貌：每次请求之间 sleep，429 自动退避。站点限流过一次，别调小。
 """
+
 from __future__ import annotations
 
-import argparse, csv, os, random, re, sys, time
-import urllib.error, urllib.parse, urllib.request
+import argparse
+import csv
+import os
+import random
+import re
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
 
 BASE = "https://www.minecraftskins.com"
 UA = "skin-research/1.0 (personal research; low rate)"
 # 覆盖面要宽，否则语料全是同一类角色
 DEFAULT_QUERIES = [
-    "mario","zelda link","spiderman","batman","superman","iron man","naruto",
-    "goku","luffy","pikachu","sonic","steve","herobrine","anime girl","anime boy",
-    "knight","ninja","pirate","wizard","soldier","astronaut","samurai","vampire",
-    "robot","demon slayer","jujutsu kaisen","one piece","pokemon","minecraft youtuber",
-    "simpsons","star wars","marvel","dc comics","fortnite","among us",
+    "mario",
+    "zelda link",
+    "spiderman",
+    "batman",
+    "superman",
+    "iron man",
+    "naruto",
+    "goku",
+    "luffy",
+    "pikachu",
+    "sonic",
+    "steve",
+    "herobrine",
+    "anime girl",
+    "anime boy",
+    "knight",
+    "ninja",
+    "pirate",
+    "wizard",
+    "soldier",
+    "astronaut",
+    "samurai",
+    "vampire",
+    "robot",
+    "demon slayer",
+    "jujutsu kaisen",
+    "one piece",
+    "pokemon",
+    "minecraft youtuber",
+    "simpsons",
+    "star wars",
+    "marvel",
+    "dc comics",
+    "fortnite",
+    "among us",
 ]
-CARD = re.compile(r'uploads/preview-skins/(\d{4}/\d{2}/\d{2})/([a-z0-9\-]+?)-(\d{5,9})\.png')
+CARD = re.compile(r"uploads/preview-skins/(\d{4}/\d{2}/\d{2})/([a-z0-9\-]+?)-(\d{5,9})\.png")
 
 
 def fetch(url: str, tries: int = 5) -> bytes:
@@ -43,12 +82,15 @@ def fetch(url: str, tries: int = 5) -> bytes:
                 return r.read()
         except urllib.error.HTTPError as e:
             if e.code in (429, 503):
-                time.sleep(delay); delay *= 2; continue
+                time.sleep(delay)
+                delay *= 2
+                continue
             raise
         except Exception:
             if attempt == tries - 1:
                 raise
-            time.sleep(delay); delay *= 2
+            time.sleep(delay)
+            delay *= 2
     raise RuntimeError("unreachable")
 
 
@@ -56,22 +98,30 @@ def harvest(query: str, pages: int, pause: float) -> list[dict]:
     """从列表页抓 (date, slug, id)，并推出贴图地址。"""
     found, seen = [], set()
     q = urllib.parse.quote(query)
-    for sort in ("mostvotedskin", "skin"):          # 高票 + 最新，覆盖质量全距
+    for sort in ("mostvotedskin", "skin"):  # 高票 + 最新，覆盖质量全距
         for page in range(1, pages + 1):
             url = f"{BASE}/search/{sort}/{q}/{page}/"
             try:
                 html = fetch(url).decode("utf-8", "ignore")
             except Exception as e:
-                print(f"  ! {url} {e}", file=sys.stderr); continue
+                print(f"  ! {url} {e}", file=sys.stderr)
+                continue
             hits = CARD.findall(html)
             if not hits:
-                break                                # 翻到底了
+                break  # 翻到底了
             for date, slug, sid in hits:
                 if sid in seen:
                     continue
                 seen.add(sid)
-                found.append({"id": sid, "slug": slug, "query": query, "votes": "",
-                              "url": f"{BASE}/uploads/skins/{date}/{slug}-{sid}.png"})
+                found.append(
+                    {
+                        "id": sid,
+                        "slug": slug,
+                        "query": query,
+                        "votes": "",
+                        "url": f"{BASE}/uploads/skins/{date}/{slug}-{sid}.png",
+                    }
+                )
             print(f"  {sort} p{page}: +{len(hits)}  (累计 {len(found)})")
             time.sleep(pause)
     return found
@@ -88,8 +138,7 @@ def main() -> int:
     out = os.path.expanduser(a.out)
     png = os.path.join(out, "png")
     os.makedirs(png, exist_ok=True)
-    queries = ([l.strip() for l in open(a.queries) if l.strip()]
-               if a.queries else DEFAULT_QUERIES)
+    queries = [ln.strip() for ln in open(a.queries) if ln.strip()] if a.queries else DEFAULT_QUERIES
 
     print(f"查询 {len(queries)} 个 × 每个最多 {a.pages} 页 × 2 种排序")
     records: dict[str, dict] = {}

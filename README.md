@@ -1,64 +1,102 @@
 # mc-skin-generator
 
-照片 → Minecraft 皮肤。上传一张图，得到一张 **128×128** 的皮肤 PNG（外加一份 64×64 兜底，因为原版 Java 只收这个尺寸），附带浏览器内 3D 预览和一键下载。
+角色图 → Minecraft 皮肤（**128×128**，另可导出 64×64）。
 
-关键在于分工：**AI 只判断语义**（脸、眼睛、上身、四肢在照片里的位置，以及各材质的颜色），**像素全部由一条真实的图像处理管线从照片本身推导**——线性光、OKLab、结构保持降采样、全局联合调色板量化。
+**生图模型负责"画"，算法负责"几何"。** 模型只需要给一个固定机位的灰色 3D 人物上色，
+渲染图上每个像素属于皮肤的哪个格子是事先算好的，程序据此把颜色回投成一张可以直接用的皮肤。
 
-技术栈：FastAPI · numpy · Pillow · 原生 HTML/JS（无构建步骤）· 通过 OpenAI 兼容客户端调用 Gemini。
+![原创角色示例](docs/img/demo.png)
 
-设计原因写在 **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**。
+*上图三个角色都是原创的（参考立绘也由同一模型按文字描述生成），每个只跑一次、没有挑选。
+每行：模型输出 ｜ 转换出的皮肤按同一机位重新渲染 ｜ 同一张皮肤换模型没见过的角度。*
 
-![各降采样方法对比](docs/method-comparison.png)
+## 怎么做到的
 
-## 为什么不让 AI 直接画像素
+![流程](docs/img/pipeline.png)
 
-早期版本让模型逐像素输出 head 六个面和 body_front 的调色板索引（480 个格子）。做不好，而且原因不在 prompt：**语言模型没有像素级空间精度**，它无法可靠地把一只眼睛放进第 2 行第 2 列。
+1. **模板**：`tools/xmodel/render3d.py` 按玩家模型的真实尺寸（头 8×8×8，身体 8×12×4，四肢 4×12×4）
+   正交渲染一个灰色人物，左格从右前方看，右格从左后方看。渲染时同时记下每个像素对应的皮肤格子（ID 图）。
+2. **上色**：生图模型收到角色图、灰色模板和一个画好的示例，在**不改形状和机位**的前提下给盒子表面上色
+   （提示词 R1，全文在 `tools/xmodel/prompts.py`）。
+3. **回投**：`tools/xmodel/convert3d.py` 先把输出的人物剪影对齐模板，再按 ID 图只取每个格子中心的像素、
+   去掉模板自带的明暗，得到皮肤。两格都看不到的面（四肢内侧、身体侧面、底面，约 32%）用相邻可见面的边缘色补。
 
-现在模型回答的是"东西在哪、是什么颜色"——大约 20 个数字。更便宜、更快、几乎不再重试，而像素质量由可测试的数值代码决定。
+为什么不直接让模型画摊平的皮肤或四视图：模型会把侧面格画成侧脸（"角色三视图"的先验），
+正面和侧面的交界永远对不上。换成 3D 渲染之后，这正是模型见得最多的画面，接缝问题随之消失。
+完整的路线演变、每条路为什么不行，见 **[docs/ROUTES.md](docs/ROUTES.md)**。
 
-## 特性
+## 现在的效果与局限
 
-- **照片 → 皮肤**：JPEG / PNG / WebP / GIF（≤ 5 MB）
-- **色彩正确**：一切在线性光和 OKLab 里计算。不在 sRGB 数值上求平均（那是最经典的降采样 bug），不用 HSV 当明度
-- **按内容选降采样**：脸用 DPID（保住五官），衣服四肢用众数色（保住干净的色块边界，白衬衫上的红条纹不会糊成粉）
-- **一张调色板管全身**：材质在各部位之间保持一致；前 7 个槽是固定的语义角色
-- **免费改色**：`POST /api/skin/{id}/recolor` 换掉一个调色板颜色——不调 AI、不重新渲染
-- **自带质量指标**：每次生成返回 SSIM / ΔE / 细节保留，调参不靠感觉
-- **两种分辨率**：128×128 为主（Bedrock 原生／Java 装 HD Skins 或 CustomSkinLoader），每次同时导出 64×64 兜底。分辨率还决定算法——8×8 的脸必须绘制，16×16 的脸改走照片重采样
-- **Classic & Slim**、**3D 预览**（[skinview3d](https://github.com/bs-community/skinview3d)）、**直接下载**
-- **离线可跑**：没有 API Key 时用默认版式，仍能跑通整条管线
+- **转换可靠**：已知皮肤"渲染 → 转回"，可见格子 100% 还原；输出被缩放、平移、改尺寸后错格 ≤ 0.6%。
+- **实测**（Seedream 5.5，每张只跑一次）：除下面说的审核拒绝外，出图 10 张，**10 张全部转换成功**，
+  人物剪影与模板的重合度（IoU）0.973～0.996。
+- **内容审核是最大的限制**：同一批测试里 20 次调用有 10 次被拒（Link、Cloud、派蒙、炭治郎、初音），
+  原创角色不受影响。
+- 外层（第二层的凸起效果）还没有做；约 32% 看不见的面是补出来的；头与身体交界偶尔有一道暗线。
 
-## 快速开始
+## 快速开始（生图路线）
 
 ```bash
 git clone https://github.com/Yunshu-Xie/mc-skin-generator.git
 cd mc-skin-generator
-
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
 
-cp .env.example .env      # 填入 GEMINI_API_KEY（留空也能跑，走默认版式）
-uvicorn app.main:app --reload
+cp .env.example .env          # 填入 OPENROUTER_API_KEY
 ```
 
-打开 http://127.0.0.1:8000
-
-## 调参
+把角色图放进 `skins/_runs/xmodel/inputs/refs/<名字>.png`，在配置文件（例如
+`prompts/v1/xmodel_render.json`）的 `characters` 里加上 `"<名字>": "角色全名"`，然后：
 
 ```bash
-# 不花 API 额度，用内置的合成人像看三种降采样方法的差别
-python3 tools/compare.py --demo --eyes 0.385,0.210,0.615,0.250
-
-# 自己的照片，手工给出两个关键框
-python3 tools/compare.py photo.jpg --face 0.38,0.05,0.66,0.27 --eyes 0.43,0.16,0.65,0.19
-
-# 走真实 vision 调用
-python3 tools/compare.py photo.jpg --ai
+python3 -m tools.xmodel.run plan --config prompts/v1/xmodel_render.json        # 只估价，不调用
+python3 -m tools.xmodel.run run  --config prompts/v1/xmodel_render.json --yes  # 调用并转换
 ```
 
-**同时看数字和图。** 这个尺度下 SSIM 会误导你：它被大片平坦区域主导，一个把眼睛平均掉、把脸颊做准的方法反而得分更高。理由和真正的解法见 ARCHITECTURE §7 与 §6。
+结果写在 `skins/_runs/xmodel/<phase>/`：`*.png` 是模型原图，`*_skin.png` 是皮肤，
+`*_sheet.png` 是同机位重新渲染的预览，`gallery.html` 是总览页。Seedream 5.5 每张约 $0.07，
+被内容审核拒绝的调用不收费，也不会重试。
 
-## API
+**示例要自备。** 提示词除了角色图和灰色模板（已在仓库里），还要一个"示例对"：一张画好的皮肤按同一机位的渲染图
+（Image 3），以及这张皮肤所依据的原画（Image 4）。实验里用的是一张社区马里奥皮肤和马里奥官方图，
+版权原因不进仓库。换成你有权使用的皮肤和原画即可：
+
+```bash
+python3 -m tools.xmodel.render3d example 你的皮肤.png skins/_runs/xmodel/example_mario_render.png
+cp 对应的原画.png skins/_runs/xmodel/inputs/mario_art.png
+```
+
+（文件名沿用配置里的键名；也可以在配置的 `inputs` 里改路径。）
+
+## 实验与研究记录
+
+这个项目同时是一份研究记录，判据都写在运行之前。
+
+| 文档 | 内容 |
+|---|---|
+| [docs/ROUTES.md](docs/ROUTES.md) | 五条路线的演变、失败原因与参考来源 |
+| [docs/STUDY_N48.md](docs/STUDY_N48.md) | n=48：12 个像素指标与人评还原度全部无关；社区票数是有效代理 |
+| [docs/STUDY_SPECTRAL.md](docs/STUDY_SPECTRAL.md) | 预注册的频域指标检验：预测成立（同样无关） |
+| [docs/STUDY_M6_DRIFT.md](docs/STUDY_M6_DRIFT.md) | 评分者跨会话漂移，此后只做同一轮内的盲评比较 |
+| [prompts/v1/CANDIDATES.md](prompts/v1/CANDIDATES.md) | 提示词各版本与对应的实验配置 |
+| [docs/PLAN.md](docs/PLAN.md) | 项目计划与修订记录 |
+
+## 早期方案：照片管线（`app/`）
+
+上传一张照片，得到 128×128 皮肤（外加 64×64 兜底），附浏览器内 3D 预览。
+这里 **AI 只判断语义**（脸、眼睛、上身、四肢在照片里的位置，以及各材质的颜色，约 20 个数字），
+**像素全部由图像处理管线从照片本身推导**：线性光、OKLab、按内容选的降采样（脸用 DPID，衣服用众数色）、
+全局联合调色板量化。设计原因见 **[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)**。
+
+![各降采样方法对比](docs/method-comparison.png)
+
+这条线工程上能用，但 8×8 / 16×16 的脸太小，照片里的五官平均后就消失了，
+"从照片保住本人的脸"这个目标最终判定失败，项目因此转向生图模型路线（见 docs/ROUTES.md ②③）。
+
+```bash
+cp .env.example .env      # 填入 GEMINI_API_KEY（留空也能跑，走默认版式）
+uvicorn app.main:app --reload    # 打开 http://127.0.0.1:8000
+```
 
 | 方法 | 路径 | 说明 |
 |---|---|---|
@@ -66,11 +104,16 @@ python3 tools/compare.py photo.jpg --ai
 | `POST` | `/api/skin/{id}/recolor` | `{"old_color": "#3B5998", "new_color": "#B03030"}`。不调 AI |
 | `GET` | `/api/skin/{id}.png` | 下载主贴图；`?vanilla=1` 取 64×64 兜底 |
 
+调参工具：`python3 tools/compare.py --demo --eyes 0.385,0.210,0.615,0.250`（不花 API 额度）。
+
 ## 测试
 
 ```bash
-pytest           # 132 项，含色彩科学的数值回归测试
+pytest           # 140 项：色彩科学数值回归、照片管线、四视图/展开图转换、3D 渲染↔皮肤往返
 ruff check .
 ```
 
-其中 `tests/test_color.py::test_averaging_in_srgb_is_wrong` 把 gamma 这件事钉成了回归测试：黑与白的正确中间调是 sRGB 188，不是 128。
+## 版权说明
+
+测试用的角色参考图、社区皮肤，以及用它们生成的皮肤，版权归原权利人，只作实验输入，**不进仓库**
+（`skins/` 整个被 gitignore）。仓库里的数据只有编号、来源和测量数字。README 中的示例图全部是原创角色。

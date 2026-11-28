@@ -1,0 +1,37 @@
+{
+  "_说明": "README 示例（2026-11-28）：Seedream 5.5 × 3 个原创角色 × R1 × 1 张。参考立绘由 tools/xmodel/originals.py 按文字描述生成（同一模型、每个只生成一次）。不挑选、不重跑。",
+  "phase": "demo_originals",
+  "budget_usd": 15,
+  "reps": 1,
+  "inputs": {
+    "refs_dir": "skins/_runs/xmodel/inputs/refs",
+    "template_render": "prompts/v1/template_render.png",
+    "example_render": "skins/_runs/xmodel/example_mario_render.png",
+    "mario_art": "skins/_runs/xmodel/inputs/mario_art"
+  },
+  "characters": {
+    "orig_knight": "Original character: red-haired knight",
+    "orig_astronaut": "Original character: astronaut",
+    "orig_wizard": "Original character: old wizard"
+  },
+  "image_prompts": [
+    "R1"
+  ],
+  "text_prompts": [],
+  "image_models": [
+    {
+      "id": "bytedance-seed/seedream-5-5",
+      "est_usd": 0.08,
+      "params": {
+        "resolution": "2K"
+      }
+    }
+  ],
+  "text_models": [],
+  "aspect_ratio": {
+    "sheet": "3:2",
+    "uv": "1:1",
+    "render": "3:2"
+  },
+  "workers": 3
+}

@@ -14,3 +14,5 @@ skins/
 .ruff_cache/
 .claude/settings.local.json
 .worktrees/
+# Claude 会话的临时输出
+Claude outputs/

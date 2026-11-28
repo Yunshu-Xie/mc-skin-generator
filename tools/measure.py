@@ -5,6 +5,7 @@
 
 指标说明见 docs/MEASURES.md。
 """
+
 from __future__ import annotations
 
 import sys
@@ -85,9 +86,17 @@ def measure(path: str) -> dict:
 
 
 FIELDS = [
-    "sample", "skin_colors", "face_colors", "face_darkest", "face_span",
-    "face_asymmetry", "face_edge_density", "torso_colors",
-    "torso_edge_density", "torso_span", "eye_structure",
+    "sample",
+    "skin_colors",
+    "face_colors",
+    "face_darkest",
+    "face_span",
+    "face_asymmetry",
+    "face_edge_density",
+    "torso_colors",
+    "torso_edge_density",
+    "torso_span",
+    "eye_structure",
 ]
 
 
@@ -96,7 +105,7 @@ def main(argv: list[str]) -> int:
     if "--csv" in argv:
         k = argv.index("--csv")
         csv_out = argv[k + 1]
-        argv = argv[:k] + argv[k + 2:]
+        argv = argv[:k] + argv[k + 2 :]
     if not argv:
         print(__doc__)
         return 1
@@ -114,6 +123,7 @@ def main(argv: list[str]) -> int:
 
     if csv_out:
         import csv
+
         with open(csv_out, "w", newline="", encoding="utf-8") as fh:
             w = csv.DictWriter(fh, fieldnames=FIELDS)
             w.writeheader()

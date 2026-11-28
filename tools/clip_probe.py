@@ -13,55 +13,76 @@ CLIP 相似度同时看皮肤和角色名，是关系量——所以它不在被
   1. 检索准确率：把 8 个角色名当候选，正确那个排第一的比例（随机 = 12.5%）
   2. Spearman(与正确角色名的相似度, 人评星级)
 """
+
 from __future__ import annotations
-import argparse, csv, json, math, sys
+
+import argparse
+import csv
+import json
+import math
+import sys
+
 import numpy as np
 from PIL import Image
 
-UV = [((8,8,8,8),(40,8,8,8),4,0), ((20,20,8,12),(20,36,8,12),4,8),
-      ((44,20,4,12),(44,36,4,12),0,8), ((36,52,4,12),(52,52,4,12),12,8),
-      ((4,20,4,12),(4,36,4,12),4,20), ((20,52,4,12),(4,52,4,12),8,20)]
+UV = [
+    ((8, 8, 8, 8), (40, 8, 8, 8), 4, 0),
+    ((20, 20, 8, 12), (20, 36, 8, 12), 4, 8),
+    ((44, 20, 4, 12), (44, 36, 4, 12), 0, 8),
+    ((36, 52, 4, 12), (52, 52, 4, 12), 12, 8),
+    ((4, 20, 4, 12), (4, 36, 4, 12), 4, 20),
+    ((20, 52, 4, 12), (4, 52, 4, 12), 8, 20),
+]
 # 角色名用自然语言写全，CLIP 的文本端吃的是句子不是 slug
 NAMES = {
-  "mario":      "Mario from Super Mario Bros, red cap and blue overalls",
-  "spiderman":  "Spider-Man in his red and blue suit",
-  "naruto":     "Naruto Uzumaki from the anime Naruto, orange jumpsuit",
-  "goku":       "Son Goku from Dragon Ball, orange martial arts gi",
-  "homer":      "Homer Simpson from The Simpsons, yellow skin and white shirt",
-  "luffy":      "Monkey D. Luffy from One Piece, straw hat and red vest",
-  "batman":     "Batman in his dark grey suit and cape",
-  "pikachu":    "Pikachu the yellow Pokemon",
+    "mario": "Mario from Super Mario Bros, red cap and blue overalls",
+    "spiderman": "Spider-Man in his red and blue suit",
+    "naruto": "Naruto Uzumaki from the anime Naruto, orange jumpsuit",
+    "goku": "Son Goku from Dragon Ball, orange martial arts gi",
+    "homer": "Homer Simpson from The Simpsons, yellow skin and white shirt",
+    "luffy": "Monkey D. Luffy from One Piece, straw hat and red vest",
+    "batman": "Batman in his dark grey suit and cape",
+    "pikachu": "Pikachu the yellow Pokemon",
 }
+
 
 def front(path, size=224):
     t = Image.open(path).convert("RGBA")
     cv = Image.new("RGBA", (16, 32), (0, 0, 0, 0))
     for b, o, dx, dy in UV:
-        im = t.crop((b[0], b[1], b[0]+b[2], b[1]+b[3])).copy()
-        im.alpha_composite(t.crop((o[0], o[1], o[0]+o[2], o[1]+o[3])))
+        im = t.crop((b[0], b[1], b[0] + b[2], b[1] + b[3])).copy()
+        im.alpha_composite(t.crop((o[0], o[1], o[0] + o[2], o[1] + o[3])))
         cv.alpha_composite(im, (dx, dy))
     # 贴到白底方图再最近邻放大：GameTileNet 发现放大能帮到低分辨率识别
     sq = Image.new("RGB", (32, 32), (255, 255, 255))
     sq.paste(cv, (8, 0), cv)
     return sq.resize((size, size), Image.NEAREST)
 
+
 def _rank(v):
-    s = sorted(range(len(v)), key=lambda i: v[i]); out = [0.0]*len(v); i = 0
+    s = sorted(range(len(v)), key=lambda i: v[i])
+    out = [0.0] * len(v)
+    i = 0
     while i < len(s):
         j = i
-        while j+1 < len(s) and v[s[j+1]] == v[s[i]]: j += 1
-        for k in range(i, j+1): out[s[k]] = (i+j)/2 + 1
+        while j + 1 < len(s) and v[s[j + 1]] == v[s[i]]:
+            j += 1
+        for k in range(i, j + 1):
+            out[s[k]] = (i + j) / 2 + 1
         i = j + 1
     return out
 
+
 def spearman(a, b):
-    ra, rb = _rank(a), _rank(b); n = len(a)
-    ma, mb = sum(ra)/n, sum(rb)/n
-    num = sum((ra[i]-ma)*(rb[i]-mb) for i in range(n))
-    den = math.sqrt(sum((x-ma)**2 for x in ra) * sum((x-mb)**2 for x in rb))
-    rho = num/den if den else 0.0
-    t = rho*math.sqrt((n-2)/max(1e-12, 1-rho*rho))
-    return rho, math.erfc(abs(t)/math.sqrt(2))
+    ra, rb = _rank(a), _rank(b)
+    n = len(a)
+    ma, mb = sum(ra) / n, sum(rb) / n
+    num = sum((ra[i] - ma) * (rb[i] - mb) for i in range(n))
+    den = math.sqrt(sum((x - ma) ** 2 for x in ra) * sum((x - mb) ** 2 for x in rb))
+    rho = num / den if den else 0.0
+    t = rho * math.sqrt((n - 2) / max(1e-12, 1 - rho * rho))
+    return rho, math.erfc(abs(t) / math.sqrt(2))
+
 
 def main():
     ap = argparse.ArgumentParser()
@@ -72,7 +93,9 @@ def main():
     ap.add_argument("--pretrained", default="laion2b_s34b_b79k")
     a = ap.parse_args()
 
-    import torch, open_clip
+    import open_clip
+    import torch
+
     dev = "mps" if torch.backends.mps.is_available() else "cpu"
     print(f"设备 {dev}，模型 {a.model}/{a.pretrained}")
     model, _, preprocess = open_clip.create_model_and_transforms(a.model, pretrained=a.pretrained)
@@ -86,7 +109,7 @@ def main():
     print(f"样本 {len(codes)}，候选角色 {len(labels)}")
 
     with torch.no_grad():
-        txt = model.encode_text(tok([NAMES[l] for l in labels]).to(dev))
+        txt = model.encode_text(tok([NAMES[lab] for lab in labels]).to(dev))
         txt = txt / txt.norm(dim=-1, keepdim=True)
         ims = torch.stack([preprocess(front(f"{a.skins}/{c}.png")) for c in codes]).to(dev)
         img = model.encode_image(ims)
@@ -102,16 +125,21 @@ def main():
     print(f"\n① 检索准确率（8 选 1，随机 12.5%）： {top1:.1%}")
     print(f"② Spearman(正确角色相似度, 人评星级)： rho = {rho:+.2f}   p = {p:.4f}")
     print("\n按角色拆：")
-    for l in labels:
-        idx = [i for i, c in enumerate(codes) if key[c]["query"] == l]
-        if not idx: continue
-        acc = np.mean(sim[idx].argmax(1) == labels.index(l))
-        print(f"  {l:<11} n={len(idx):<3} 检索对 {acc:.0%}   "
-              f"均分 {np.mean([stars[i] for i in idx]):.1f}")
-    json.dump({"codes": codes, "labels": labels, "sim": sim.tolist(),
-               "top1": top1, "rho": rho, "p": p},
-              open("clip_probe_result.json", "w"))
+    for lab in labels:
+        idx = [i for i, c in enumerate(codes) if key[c]["query"] == lab]
+        if not idx:
+            continue
+        acc = np.mean(sim[idx].argmax(1) == labels.index(lab))
+        print(
+            f"  {lab:<11} n={len(idx):<3} 检索对 {acc:.0%}   "
+            f"均分 {np.mean([stars[i] for i in idx]):.1f}"
+        )
+    json.dump(
+        {"codes": codes, "labels": labels, "sim": sim.tolist(), "top1": top1, "rho": rho, "p": p},
+        open("clip_probe_result.json", "w"),
+    )
     print("\n结果已存 clip_probe_result.json —— 发我即可")
+
 
 if __name__ == "__main__":
     sys.exit(main())

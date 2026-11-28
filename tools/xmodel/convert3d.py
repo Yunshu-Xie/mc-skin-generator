@@ -8,6 +8,7 @@
    再除以该面的明暗系数（模板/示例的渲染带了固定明暗）。
 4. 看不见的面（四肢内侧、身体侧面、底面）用相邻可见面的边缘颜色补。
 """
+
 from __future__ import annotations
 
 import numpy as np
@@ -15,7 +16,7 @@ from PIL import Image
 
 from .render3d import BOXES, FACES, SHADE, Rig
 
-WHITE_T = 247          # 三通道都 ≥ 这个值算背景
+WHITE_T = 247  # 三通道都 ≥ 这个值算背景
 
 
 def _fg(a: np.ndarray) -> np.ndarray:
@@ -38,14 +39,16 @@ def _warp_mask(m: np.ndarray, sx, sy, dx, dy, shape, f: int = 1) -> np.ndarray:
 
 def _align(tmask: np.ndarray, gmask: np.ndarray):
     """找 (sx, sy, dx, dy) 让 warp 后的生成剪影与模板剪影 IoU 最大。粗搜在 1/4 分辨率。"""
+
     def iou(a, b):
         u = (a | b).sum()
         return (a & b).sum() / u if u else 0.0
 
     f = 4
-    tm, gm = tmask[::f, ::f], gmask[::f, ::f]
+    tm = tmask[::f, ::f]
     # 用包围盒给初值
-    ty, tx = np.nonzero(tmask); gy, gx = np.nonzero(gmask)
+    ty, tx = np.nonzero(tmask)
+    gy, gx = np.nonzero(gmask)
     if len(gy) == 0:
         return (1.0, 1.0, 0.0, 0.0), 0.0
     sy0 = (gy.max() - gy.min()) / max(1, ty.max() - ty.min())
@@ -73,13 +76,21 @@ def _align(tmask: np.ndarray, gmask: np.ndarray):
         improved = True
         while improved:
             improved = False
-            for nsx, nsy, ndx, ndy in ((sx + step_s, sy, dx, dy), (sx - step_s, sy, dx, dy),
-                                       (sx, sy + step_s, dx, dy), (sx, sy - step_s, dx, dy),
-                                       (sx, sy, dx + step_d, dy), (sx, sy, dx - step_d, dy),
-                                       (sx, sy, dx, dy + step_d), (sx, sy, dx, dy - step_d)):
+            for nsx, nsy, ndx, ndy in (
+                (sx + step_s, sy, dx, dy),
+                (sx - step_s, sy, dx, dy),
+                (sx, sy + step_s, dx, dy),
+                (sx, sy - step_s, dx, dy),
+                (sx, sy, dx + step_d, dy),
+                (sx, sy, dx - step_d, dy),
+                (sx, sy, dx, dy + step_d),
+                (sx, sy, dx, dy - step_d),
+            ):
                 v = iou(tm2, _warp_mask(gmask, nsx, nsy, ndx, ndy, tmask.shape, 2))
                 if v > best[0] + 1e-5:
-                    best = (v, (nsx, nsy, ndx, ndy)); sx, sy, dx, dy = best[1]; improved = True
+                    best = (v, (nsx, nsy, ndx, ndy))
+                    sx, sy, dx, dy = best[1]
+                    improved = True
     return best[1], best[0]
 
 
@@ -88,9 +99,14 @@ def _face_regions(s: int):
     out = {}
     for n, x0, x1, y0, y1, z0, z1, U, V in BOXES:
         w, h, d = x1 - x0, y1 - y0, z1 - z0
-        r = {"top": (U + d, V, w, d), "bottom": (U + d + w, V, w, d),
-             "right": (U, V + d, d, h), "front": (U + d, V + d, w, h),
-             "left": (U + d + w, V + d, d, h), "back": (U + 2 * d + w, V + d, w, h)}
+        r = {
+            "top": (U + d, V, w, d),
+            "bottom": (U + d + w, V, w, d),
+            "right": (U, V + d, d, h),
+            "front": (U + d, V + d, w, h),
+            "left": (U + d + w, V + d, d, h),
+            "back": (U + 2 * d + w, V + d, w, h),
+        }
         out[n] = {k: tuple(v * s for v in vv) for k, vv in r.items()}
     return out
 
@@ -105,28 +121,28 @@ def fill_hidden(skin: np.ndarray, known: np.ndarray, s: int) -> np.ndarray:
         bx, by, bw, bh = faces["back"]
         for side in ("right", "left"):
             x, y, w, h = faces[side]
-            blk = known[y:y + h, x:x + w]
+            blk = known[y : y + h, x : x + w]
             if blk.all():
                 continue
-            F = a[fy:fy + fh, fx] if side == "right" else a[fy:fy + fh, fx + fw - 1]
-            B = a[by:by + bh, bx + bw - 1] if side == "right" else a[by:by + bh, bx]
+            F = a[fy : fy + fh, fx] if side == "right" else a[fy : fy + fh, fx + fw - 1]
+            B = a[by : by + bh, bx + bw - 1] if side == "right" else a[by : by + bh, bx]
             for i in range(w):
                 t = (w - 1 - i) / max(1, w - 1) if side == "right" else i / max(1, w - 1)
                 col = F if t < 0.5 else B
-                sel = ~known[y:y + h, x + i]
-                a[y:y + h, x + i][sel] = col[sel]
+                sel = ~known[y : y + h, x + i]
+                a[y : y + h, x + i][sel] = col[sel]
         x, y, w, h = faces["bottom"]
-        if not known[y:y + h, x:x + w].all():
-            row = a[fy + fh - 1, fx:fx + fw]
+        if not known[y : y + h, x : x + w].all():
+            row = a[fy + fh - 1, fx : fx + fw]
             for j in range(h):
-                sel = ~known[y + j, x:x + w]
-                a[y + j, x:x + w][sel] = row[sel]
+                sel = ~known[y + j, x : x + w]
+                a[y + j, x : x + w][sel] = row[sel]
         x, y, w, h = faces["top"]
-        if not known[y:y + h, x:x + w].all():
-            row = a[fy, fx:fx + fw]
+        if not known[y : y + h, x : x + w].all():
+            row = a[fy, fx : fx + fw]
             for j in range(h):
-                sel = ~known[y + j, x:x + w]
-                a[y + j, x:x + w][sel] = row[sel]
+                sel = ~known[y + j, x : x + w]
+                a[y + j, x : x + w][sel] = row[sel]
     return a
 
 
@@ -139,11 +155,18 @@ def convert_render(img: Image.Image, rig: Rig, shade: bool = True):
     vals = {}
     qc = {"panels": []}
     for k, (bid, fid, iu, iv, fu, fv) in enumerate(rig.panels):
-        gp = g[:, k * W:(k + 1) * W]
+        gp = g[:, k * W : (k + 1) * W]
         tmask = bid >= 0
         (sx, sy, dx, dy), iou = _align(tmask, _fg(gp))
-        qc["panels"].append({"sx": round(sx, 3), "sy": round(sy, 3), "dx": round(dx, 1),
-                             "dy": round(dy, 1), "iou": round(float(iou), 3)})
+        qc["panels"].append(
+            {
+                "sx": round(sx, 3),
+                "sy": round(sy, 3),
+                "dx": round(dx, 1),
+                "dy": round(dy, 1),
+                "iou": round(float(iou), 3),
+            }
+        )
         core = tmask & (fu > 0.2) & (fu < 0.8) & (fv > 0.2) & (fv < 0.8)
         ii, jj = np.nonzero(core)
         qi = np.round(H / 2 + sy * (ii - H / 2) + dy).astype(int)
@@ -155,11 +178,14 @@ def convert_render(img: Image.Image, rig: Rig, shade: bool = True):
             gain = np.array([SHADE[FACES[f]] for f in range(6)])[fid[ii, jj]]
             col = col / gain[:, None]
         key = iv[ii, jj] * N + iu[ii, jj]
-        vals.setdefault("k", []).append(key); vals.setdefault("c", []).append(col)
+        vals.setdefault("k", []).append(key)
+        vals.setdefault("c", []).append(col)
     skin = np.zeros((N, N, 4), np.uint8)
     known = np.zeros((N, N), bool)
-    K = np.concatenate(vals["k"]); C = np.concatenate(vals["c"])
-    order = np.argsort(K, kind="stable"); K, C = K[order], C[order]
+    K = np.concatenate(vals["k"])
+    C = np.concatenate(vals["c"])
+    order = np.argsort(K, kind="stable")
+    K, C = K[order], C[order]
     uk, start = np.unique(K, return_index=True)
     for kk, a0, a1 in zip(uk, start, list(start[1:]) + [len(K)]):
         v, u = divmod(int(kk), N)
@@ -170,7 +196,7 @@ def convert_render(img: Image.Image, rig: Rig, shade: bool = True):
     body = np.zeros((N, N), bool)
     for faces in _face_regions(s).values():
         for x, y, w, h in faces.values():
-            body[y:y + h, x:x + w] = True
+            body[y : y + h, x : x + w] = True
     qc["visible_frac"] = round(float(known[body].mean()), 3)
     skin = fill_hidden(skin, known, s)
     skin[body, 3] = 255
@@ -179,7 +205,7 @@ def convert_render(img: Image.Image, rig: Rig, shade: bool = True):
 
 
 _RIGS: dict[int, Rig] = {}
-IOU_OK = 0.85        # 两格剪影与模板的重合度都 ≥ 这个值，才算"按模板画了"
+IOU_OK = 0.85  # 两格剪影与模板的重合度都 ≥ 这个值，才算"按模板画了"
 
 
 def get_rig(s: int) -> Rig:

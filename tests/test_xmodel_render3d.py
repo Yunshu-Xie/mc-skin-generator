@@ -1,4 +1,5 @@
 """固定机位渲染 ↔ 皮肤 的往返测试（不依赖任何版权皮肤：用随机色块皮肤）。"""
+
 import numpy as np
 from PIL import Image
 
@@ -13,8 +14,8 @@ def _random_skin(s: int, seed: int = 0) -> Image.Image:
         for x, y, w, h in faces.values():
             # 2×2（s=1）/ 4×4（s=2）的色块，避免相邻格同色太多也避免纯噪声
             blk = rng.integers(20, 230, size=(h // s + 1, w // s + 1, 3), dtype=np.uint8)
-            a[y:y + h, x:x + w, :3] = np.kron(blk, np.ones((s, s, 1), np.uint8))[:h, :w]
-            a[y:y + h, x:x + w, 3] = 255
+            a[y : y + h, x : x + w, :3] = np.kron(blk, np.ones((s, s, 1), np.uint8))[:h, :w]
+            a[y : y + h, x : x + w, 3] = 255
     return Image.fromarray(a)
 
 
@@ -46,4 +47,5 @@ def test_roundtrip_rescaled_and_resized():
         sm = im.resize((int(W * 0.95), int(H * 0.95)), Image.BILINEAR)
         big.paste(sm, (int(W * 0.025) + 15, int(H * 0.025) - 10))
         return big.resize((2048, 1366), Image.BILINEAR)
+
     _check(1, perturb, max_wrong=0.02)

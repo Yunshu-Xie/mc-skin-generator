@@ -1,10 +1,10 @@
 """跨模型实验 runner（OpenRouter）。在你的 Mac 上、仓库根目录运行。
 
-    python -m tools.xmodel.run check                # 检查输入图片和 API key，列出配置里的模型是否存在
+    python -m tools.xmodel.run check                # 检查输入图片和 API key、配置里的模型是否存在
     python -m tools.xmodel.run plan                 # 只估价，不调用（dry run）
     python -m tools.xmodel.run run --yes            # 真正调用；先估价，超预算就不开始
     python -m tools.xmodel.run run --yes --chars ironman --prompts I1 T1   # 冒烟测试：每个模型 1 次
-    python -m tools.xmodel.run reconvert            # 转换器改了以后，用已保存的输出重新转换（不花钱）
+    python -m tools.xmodel.run reconvert            # 转换器改后用已保存的输出重新转换（不花钱）
     python -m tools.xmodel.run gallery              # 重新生成画廊页
     python -m tools.xmodel.run run --mock --yes     # 离线演练：假模型，不联网，用来检查流程
     python -m tools.xmodel.run export-manual        # 给免费网页版准备复制粘贴包
@@ -17,6 +17,7 @@ API key：环境变量，或仓库根目录 .env 里写 OPENROUTER_API_KEY=... /
 - 每个 (角色, 提示词, 模型) 只生成一次。模型给了结果就算数，转换失败、拒绝出图也算数，不重抽。
 - 只有网络/服务器错误（没拿到结果）才会在下次运行时重试。
 """
+
 from __future__ import annotations
 
 import argparse
@@ -47,6 +48,7 @@ CONFIG = ROOT / "prompts/v1/xmodel.json"
 
 
 # ---------------------------------------------------------------- 配置与输入
+
 
 def load_config(path: Path = CONFIG) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
@@ -117,12 +119,13 @@ def data_url(img: Image.Image | Path, max_side: int = 1536) -> str:
 
 # ---------------------------------------------------------------- 任务
 
+
 @dataclass
 class Job:
     char: str
     pid: str
     model: dict
-    rep: int = 1          # 同一条件的第几张（配置 reps>1 时，用来估计单张的运气成分）
+    rep: int = 1  # 同一条件的第几张（配置 reps>1 时，用来估计单张的运气成分）
 
     @property
     def track(self) -> str:
@@ -148,8 +151,10 @@ def all_jobs(cfg: dict, chars=None, prompts=None, models=None) -> list[Job]:
     for ch in cfg["characters"]:
         if chars and ch not in chars:
             continue
-        for track, plist, mlist in (("image", cfg["image_prompts"], cfg["image_models"]),
-                                    ("text", cfg["text_prompts"], cfg["text_models"])):
+        for track, plist, mlist in (
+            ("image", cfg["image_prompts"], cfg["image_models"]),
+            ("text", cfg["text_prompts"], cfg["text_models"]),
+        ):
             for pid in plist:
                 if prompts and pid not in prompts:
                     continue
@@ -163,6 +168,7 @@ def all_jobs(cfg: dict, chars=None, prompts=None, models=None) -> list[Job]:
 
 # ---------------------------------------------------------------- OpenRouter
 
+
 class ApiError(Exception):
     def __init__(self, status: int | None, msg: str, retryable: bool):
         super().__init__(f"HTTP {status}: {msg}")
@@ -175,9 +181,15 @@ class OpenRouter:
 
     def _post(self, path: str, body: dict, timeout: int = 360) -> dict:
         req = urllib.request.Request(
-            API + path, data=json.dumps(body).encode(), method="POST",
-            headers={"Authorization": f"Bearer {self.key}", "Content-Type": "application/json",
-                     "X-Title": "mc-skin-generator"})
+            API + path,
+            data=json.dumps(body).encode(),
+            method="POST",
+            headers={
+                "Authorization": f"Bearer {self.key}",
+                "Content-Type": "application/json",
+                "X-Title": "mc-skin-generator",
+            },
+        )
         for attempt in range(4):
             try:
                 with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -190,7 +202,7 @@ class OpenRouter:
             except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
                 if attempt == 3:
                     raise ApiError(None, str(e), True) from None
-            time.sleep(min(60, 4 * 2 ** attempt) + random.random() * 2)
+            time.sleep(min(60, 4 * 2**attempt) + random.random() * 2)
         raise AssertionError
 
     def get(self, path: str) -> dict:
@@ -199,9 +211,13 @@ class OpenRouter:
             return json.loads(r.read())
 
     def image(self, model: str, prompt: str, images: list[str], aspect: str, params: dict):
-        body = {"model": model, "prompt": prompt, "aspect_ratio": aspect,
-                "input_references": [{"type": "image_url", "image_url": {"url": u}} for u in images],
-                **params}
+        body = {
+            "model": model,
+            "prompt": prompt,
+            "aspect_ratio": aspect,
+            "input_references": [{"type": "image_url", "image_url": {"url": u}} for u in images],
+            **params,
+        }
         r = self._post("/images", body)
         data = r.get("data") or []
         img = None
@@ -211,8 +227,13 @@ class OpenRouter:
         return img, r.get("usage") or {}
 
     def chat(self, model: str, messages: list, params: dict):
-        body = {"model": model, "messages": messages, "max_tokens": 24000,
-                "usage": {"include": True}, **params}
+        body = {
+            "model": model,
+            "messages": messages,
+            "max_tokens": 24000,
+            "usage": {"include": True},
+            **params,
+        }
         r = self._post("/chat/completions", body)
         msg = (r.get("choices") or [{}])[0].get("message") or {}
         content = msg.get("content") or ""
@@ -231,8 +252,11 @@ class Gemini:
 
     def _post(self, model: str, body: dict, timeout: int = 360) -> dict:
         req = urllib.request.Request(
-            f"{self.BASE}/models/{model}:generateContent", data=json.dumps(body).encode(), method="POST",
-            headers={"x-goog-api-key": self.key, "Content-Type": "application/json"})
+            f"{self.BASE}/models/{model}:generateContent",
+            data=json.dumps(body).encode(),
+            method="POST",
+            headers={"x-goog-api-key": self.key, "Content-Type": "application/json"},
+        )
         for attempt in range(4):
             try:
                 with urllib.request.urlopen(req, timeout=timeout) as r:
@@ -243,18 +267,22 @@ class Gemini:
                 retry = e.code in (408, 429, 500, 502, 503, 504)
                 if not retry or attempt == 3:
                     raise ApiError(e.code, msg, retry) from None
-                time.sleep(65 if e.code == 429 else 4 * 2 ** attempt)
+                time.sleep(65 if e.code == 429 else 4 * 2**attempt)
                 continue
             except (urllib.error.URLError, TimeoutError, ConnectionError) as e:
                 if attempt == 3:
                     raise ApiError(None, str(e), True) from None
-            time.sleep(4 * 2 ** attempt + random.random() * 2)
+            time.sleep(4 * 2**attempt + random.random() * 2)
         raise AssertionError
 
     def list_models(self) -> list[str]:
-        req = urllib.request.Request(f"{self.BASE}/models?pageSize=1000", headers={"x-goog-api-key": self.key})
+        req = urllib.request.Request(
+            f"{self.BASE}/models?pageSize=1000", headers={"x-goog-api-key": self.key}
+        )
         with urllib.request.urlopen(req, timeout=60) as r:
-            return [m["name"].removeprefix("models/") for m in json.loads(r.read()).get("models", [])]
+            return [
+                m["name"].removeprefix("models/") for m in json.loads(r.read()).get("models", [])
+            ]
 
     @staticmethod
     def _parts(content) -> list[dict]:
@@ -273,22 +301,38 @@ class Gemini:
     @staticmethod
     def _usage(r: dict) -> dict:
         u = r.get("usageMetadata") or {}
-        return {"prompt_tokens": u.get("promptTokenCount"), "completion_tokens": u.get("candidatesTokenCount"),
-                "total_tokens": u.get("totalTokenCount"), "cost": None}
+        return {
+            "prompt_tokens": u.get("promptTokenCount"),
+            "completion_tokens": u.get("candidatesTokenCount"),
+            "total_tokens": u.get("totalTokenCount"),
+            "cost": None,
+        }
 
     def chat(self, model: str, messages: list, params: dict):
-        contents = [{"role": "model" if m["role"] == "assistant" else "user", "parts": self._parts(m["content"])}
-                    for m in messages]
+        contents = [
+            {
+                "role": "model" if m["role"] == "assistant" else "user",
+                "parts": self._parts(m["content"]),
+            }
+            for m in messages
+        ]
         r = self._post(model, {"contents": contents, **params})
         parts = ((r.get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
         text = "".join(p.get("text", "") for p in parts if not p.get("thought"))
         return text, self._usage(r)
 
     def image(self, model: str, prompt: str, images: list[str], aspect: str, params: dict):
-        content = [{"type": "text", "text": prompt}] + [{"type": "image_url", "image_url": {"url": u}} for u in images]
-        body = {"contents": [{"role": "user", "parts": self._parts(content)}],
-                "generationConfig": {"responseModalities": ["IMAGE"], "imageConfig": {"aspectRatio": aspect}},
-                **params}
+        content = [{"type": "text", "text": prompt}] + [
+            {"type": "image_url", "image_url": {"url": u}} for u in images
+        ]
+        body = {
+            "contents": [{"role": "user", "parts": self._parts(content)}],
+            "generationConfig": {
+                "responseModalities": ["IMAGE"],
+                "imageConfig": {"aspectRatio": aspect},
+            },
+            **params,
+        }
         r = self._post(model, body)
         parts = ((r.get("candidates") or [{}])[0].get("content") or {}).get("parts") or []
         for p in parts:
@@ -324,9 +368,11 @@ class Mock:
 
     def __init__(self, cfg: dict):
         ins, _ = input_paths(cfg)
-        k = 2 if "example_128" in ins else 1        # 128 配置用派蒙示例
+        k = 2 if "example_128" in ins else 1  # 128 配置用派蒙示例
         self.sheet = Image.open(ins["example_128" if k == 2 else "example"]).convert("RGB")
-        self.uv = Image.open(ins["example_uv"]).convert("RGB") if "example_uv" in ins else self.sheet
+        self.uv = (
+            Image.open(ins["example_uv"]).convert("RGB") if "example_uv" in ins else self.sheet
+        )
         self.skin = C.convert_sheet(self.sheet, k)[0]
 
     def image(self, model, prompt, images, aspect, params):
@@ -334,7 +380,9 @@ class Mock:
         src = self.uv if aspect == "1:1" else self.sheet
         s = random.uniform(0.95, 1.0)
         out = Image.new("RGB", src.size, "white")
-        out.paste(src.resize((int(src.width * s), int(src.height * s))), (random.randint(0, 20),) * 2)
+        out.paste(
+            src.resize((int(src.width * s), int(src.height * s))), (random.randint(0, 20),) * 2
+        )
         return out, {"cost": 0.0, "mock": True}
 
     def chat(self, model, messages, params):
@@ -342,14 +390,24 @@ class Mock:
         pal, rows = {}, {}
         for name, w in L.VIEWS:
             m = L.figure_mask(name)
-            rows[name.lower()] = ["".join(
-                pal.setdefault("#%02X%02X%02X" % tuple(v[name][r, c, :3]), "abcdefghijklmnopqrstuvwxyz"[len(pal) % 26])
-                if m[r, c] else "." for c in range(w)) for r in range(L.ROWS)]
+            rows[name.lower()] = [
+                "".join(
+                    pal.setdefault(
+                        "#%02X%02X%02X" % tuple(v[name][r, c, :3]),
+                        "abcdefghijklmnopqrstuvwxyz"[len(pal) % 26],
+                    )
+                    if m[r, c]
+                    else "."
+                    for c in range(w)
+                )
+                for r in range(L.ROWS)
+            ]
         obj = {"palette": {k: h for h, k in pal.items()}, **rows}
         return "Plan: mock.\n```json\n" + json.dumps(obj) + "\n```", {"cost": 0.0, "mock": True}
 
 
 # ---------------------------------------------------------------- 执行
+
 
 class Ledger:
     """预算账本：已花 = 日志里所有记录的 cost（没有 cost 的按估价计）；正在跑的按估价预留。"""
@@ -382,7 +440,9 @@ def _charged(usage: dict, est: float) -> float:
     return float(c) if isinstance(c, (int, float)) else est
 
 
-def _save_outputs(out: Path, stem: str, kind: str, raw, k: int = 1) -> tuple[Image.Image | None, dict]:
+def _save_outputs(
+    out: Path, stem: str, kind: str, raw, k: int = 1
+) -> tuple[Image.Image | None, dict]:
     """保存模型原始输出、转换出的皮肤、皮肤画回的四视图。"""
     if kind == "json":
         (out / f"{stem}.txt").write_text(raw, encoding="utf-8")
@@ -393,6 +453,7 @@ def _save_outputs(out: Path, stem: str, kind: str, raw, k: int = 1) -> tuple[Ima
         skin.save(out / f"{stem}_skin.png")
         if kind == "render":
             from .convert3d import preview
+
             preview(skin).save(out / f"{stem}_sheet.png")
         else:
             L.render_sheet(skin).save(out / f"{stem}_sheet.png")
@@ -420,11 +481,23 @@ def run_job(job: Job, client, cfg: dict, ins: dict, out: Path, ledger: Ledger, p
         return urls
 
     def rec(rnd, status, usage=None, qc=None, err=None, http=None, t=0.0):
-        return {"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "phase": phase,
-                "job": job.slug, "char": job.char, "prompt": job.pid, "model": job.model["id"],
-                "track": job.track, "round": rnd, "status": status, "http": http, "error": err,
-                "usage": usage, "charged": _charged(usage, job.model.get("est_usd", 0.1)) if usage is not None else 0.0,
-                "latency_s": round(t, 1), "qc": qc}
+        return {
+            "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "phase": phase,
+            "job": job.slug,
+            "char": job.char,
+            "prompt": job.pid,
+            "model": job.model["id"],
+            "track": job.track,
+            "round": rnd,
+            "status": status,
+            "http": http,
+            "error": err,
+            "usage": usage,
+            "charged": _charged(usage, job.model.get("est_usd", 0.1)) if usage is not None else 0.0,
+            "latency_s": round(t, 1),
+            "qc": qc,
+        }
 
     final = "ok"
     try:
@@ -435,7 +508,8 @@ def run_job(job: Job, client, cfg: dict, ins: dict, out: Path, ledger: Ledger, p
             raw, usage = client.image(job.model["id"], text, imgs(keys, {}), aspect, params)
         else:
             content = [{"type": "text", "text": text}] + [
-                {"type": "image_url", "image_url": {"url": u}} for u in imgs(keys, {})]
+                {"type": "image_url", "image_url": {"url": u}} for u in imgs(keys, {})
+            ]
             messages = [{"role": "user", "content": content}]
             raw, usage = client.chat(job.model["id"], messages, params)
         t1 = time.time()
@@ -443,7 +517,9 @@ def run_job(job: Job, client, cfg: dict, ins: dict, out: Path, ledger: Ledger, p
             recs.append(rec(1, "no_output", usage, t=t1 - t0))
             final = "no_output"
         else:
-            skin, qc = _save_outputs(out, job.slug + ("__r1" if job.calls == 2 else ""), kind, raw, k)
+            skin, qc = _save_outputs(
+                out, job.slug + ("__r1" if job.calls == 2 else ""), kind, raw, k
+            )
             recs.append(rec(1, "ok" if qc.get("ok") else "convert_fail", usage, qc, t=t1 - t0))
             final = recs[-1]["status"]
             if job.calls == 2:
@@ -453,12 +529,24 @@ def run_job(job: Job, client, cfg: dict, ins: dict, out: Path, ledger: Ledger, p
                     sheet = L.render_sheet(skin)
                     text2, keys2 = P.build(job.pid, 2)
                     if job.track == "image":
-                        raw2, usage2 = client.image(job.model["id"], text2,
-                                                    imgs(keys2, {"round1": raw, "render": sheet}), aspect, params)
+                        raw2, usage2 = client.image(
+                            job.model["id"],
+                            text2,
+                            imgs(keys2, {"round1": raw, "render": sheet}),
+                            aspect,
+                            params,
+                        )
                     else:
-                        messages += [{"role": "assistant", "content": raw},
-                                     {"role": "user", "content": [{"type": "text", "text": text2},
-                                      {"type": "image_url", "image_url": {"url": data_url(sheet)}}]}]
+                        messages += [
+                            {"role": "assistant", "content": raw},
+                            {
+                                "role": "user",
+                                "content": [
+                                    {"type": "text", "text": text2},
+                                    {"type": "image_url", "image_url": {"url": data_url(sheet)}},
+                                ],
+                            },
+                        ]
                         raw2, usage2 = client.chat(job.model["id"], messages, params)
                     t2 = time.time()
                     if raw2 is None or raw2 == "":
@@ -466,13 +554,21 @@ def run_job(job: Job, client, cfg: dict, ins: dict, out: Path, ledger: Ledger, p
                         final = "no_output"
                     else:
                         _, qc2 = _save_outputs(out, job.slug, kind, raw2, k)
-                        recs.append(rec(2, "ok" if qc2.get("ok") else "convert_fail", usage2, qc2, t=t2 - t1))
+                        recs.append(
+                            rec(
+                                2, "ok" if qc2.get("ok") else "convert_fail", usage2, qc2, t=t2 - t1
+                            )
+                        )
                         final = recs[-1]["status"]
     except ApiError as e:
         # 内容审核拒绝（版权角色等）是模型的结果，不是故障：记为 refused、标记完成、不重抽
-        refused = e.status == 400 and any(k in str(e) for k in ("moderation", "PROHIBITED", "content_policy", "safety"))
+        refused = e.status == 400 and any(
+            k in str(e) for k in ("moderation", "PROHIBITED", "content_policy", "safety")
+        )
         final = "refused" if refused else "api_error"
-        recs.append(rec(len(recs) + 1, final, None, err=str(e)[:600], http=e.status, t=time.time() - t0))
+        recs.append(
+            rec(len(recs) + 1, final, None, err=str(e)[:600], http=e.status, t=time.time() - t0)
+        )
     except Exception as e:  # noqa: BLE001
         recs.append(rec(len(recs) + 1, "crash", None, err=repr(e)[:600], t=time.time() - t0))
         final = "crash"
@@ -484,7 +580,9 @@ def run_job(job: Job, client, cfg: dict, ins: dict, out: Path, ledger: Ledger, p
     # 拿到了模型结果（哪怕转换失败/拒绝）就标记完成，以后不重抽；网络错误不标记，下次重试
     if final not in ("api_error", "crash"):
         (out / f"{job.slug}.done.json").write_text(
-            json.dumps({"final": final, "records": recs}, ensure_ascii=False, indent=1), encoding="utf-8")
+            json.dumps({"final": final, "records": recs}, ensure_ascii=False, indent=1),
+            encoding="utf-8",
+        )
     return final
 
 
@@ -506,16 +604,26 @@ def plan(cfg, jobs, out):
     rows.append(["合计", sum(n for n, _ in by.values()), f"{total:.2f}"])
     _table(rows)
     ledger = Ledger(out / "log.jsonl", cfg["budget_usd"])
-    print(f"\n待跑任务 {len(todo)} 个（已完成 {len(jobs) - len(todo)} 个）。"
-          f"预算 ${cfg['budget_usd']:.2f}，已花 ${ledger.spent:.2f}，剩 ${cfg['budget_usd'] - ledger.spent:.2f}。")
+    print(
+        f"\n待跑任务 {len(todo)} 个（已完成 {len(jobs) - len(todo)} 个）。"
+        f"预算 ${cfg['budget_usd']:.2f}，已花 ${ledger.spent:.2f}，"
+        f"剩 ${cfg['budget_usd'] - ledger.spent:.2f}。"
+    )
     if total > cfg["budget_usd"] - ledger.spent:
-        print("⚠ 估价超过剩余预算：会跑到预算用完为止。可以提高 budget_usd，或用 --models/--prompts 缩小范围。")
+        print(
+            "⚠ 估价超过剩余预算：会跑到预算用完为止。"
+            "可以提高 budget_usd，或用 --models/--prompts 缩小范围。"
+        )
     return todo, total
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["check", "plan", "run", "reconvert", "gallery", "export-manual", "ingest"])
+    ap = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
+    ap.add_argument(
+        "cmd", choices=["check", "plan", "run", "reconvert", "gallery", "export-manual", "ingest"]
+    )
     ap.add_argument("--chars", nargs="*")
     ap.add_argument("--prompts", nargs="*")
     ap.add_argument("--models", nargs="*", help="模型 ID 的一部分即可，如 gpt nano")
@@ -550,6 +658,7 @@ def main(argv=None):
         if a.cmd == "ingest":
             ingest(out, phase)
         from .gallery import build_gallery
+
         print(build_gallery(out, cfg))
         return 0
 
@@ -559,7 +668,7 @@ def main(argv=None):
         return 1
     todo, total = plan(cfg, jobs, out)
     if a.max_jobs:
-        todo = todo[:a.max_jobs]
+        todo = todo[: a.max_jobs]
         print(f"本次只跑前 {len(todo)} 个。")
     if not todo:
         return 0
@@ -580,7 +689,10 @@ def main(argv=None):
         st = run_job(job, client, cfg, ins, out, ledger, phase)
         with lock:
             counts[st] = counts.get(st, 0) + 1
-            print(f"[{sum(counts.values()):>3}/{len(todo)}] {st:<13} {job.slug}   已花 ${ledger.spent:.2f}")
+            print(
+                f"[{sum(counts.values()):>3}/{len(todo)}] {st:<13} {job.slug}"
+                f"   已花 ${ledger.spent:.2f}"
+            )
 
     with ThreadPoolExecutor(workers) as ex:
         list(ex.map(one, todo))
@@ -590,6 +702,7 @@ def main(argv=None):
     if counts.get("api_error") or counts.get("crash"):
         print("有任务出错（见 log.jsonl 的 error 字段）；再运行同一命令只会重试这些。")
     from .gallery import build_gallery
+
     print("画廊：", build_gallery(out, cfg))
     return 0
 
@@ -608,8 +721,9 @@ def check(cfg, missing):
             print(f"\n没找到 {KEY_NAMES[prov]}（环境变量或仓库根目录 .env）。")
             ok = False
             continue
-        mine = [("图像", m) for m in cfg["image_models"] if provider_of(m) == prov] + \
-               [("文本", m) for m in cfg["text_models"] if provider_of(m) == prov]
+        mine = [("图像", m) for m in cfg["image_models"] if provider_of(m) == prov] + [
+            ("文本", m) for m in cfg["text_models"] if provider_of(m) == prov
+        ]
         if prov == "gemini":
             try:
                 names = set(Gemini(key).list_models())
@@ -622,7 +736,11 @@ def check(cfg, missing):
                 found = m["id"] in names
                 ok &= found
                 print(f"  {'✓' if found else '✗ 找不到'}  {kind}  {m['id']}")
-            print("  （你的 key 能用的模型：" + ", ".join(sorted(n for n in names if "gemini" in n)) + "）")
+            print(
+                "  （你的 key 能用的模型："
+                + ", ".join(sorted(n for n in names if "gemini" in n))
+                + "）"
+            )
             continue
         client = OpenRouter(key)
         try:
@@ -642,8 +760,12 @@ def check(cfg, missing):
                 print(f"  {'✓' if found else '✗ 找不到'}  图像  {m['id']}")
             else:
                 info = models.get(m["id"])
-                found = bool(info and "image" in info.get("architecture", {}).get("input_modalities", []))
-                print(f"  {'✓' if found else ('✗ 不能读图' if info else '✗ 找不到')}  文本  {m['id']}")
+                found = bool(
+                    info and "image" in info.get("architecture", {}).get("input_modalities", [])
+                )
+                print(
+                    f"  {'✓' if found else ('✗ 不能读图' if info else '✗ 找不到')}  文本  {m['id']}"
+                )
             ok &= found
         try:
             cr = client.get("/credits")["data"]
@@ -655,20 +777,22 @@ def check(cfg, missing):
 
 # ---------------------------------------------------------------- 手动通道（免费网页版）
 
+
 def export_manual(cfg, ins, jobs_chars, prompts, out: Path):
     """给网页版（Gemini App / AI Studio / ChatGPT 免费版…）准备好"复制粘贴包"：
 
     manual/<角色>__<提示词>/ 里有 prompt.txt 和按顺序编号的图片。把图片按编号顺序上传、粘贴提示词，
-    把结果存成 inbox/<角色>__<提示词>__<网页模型名>.png（图像轨）或 .txt（文本轨，整段回复），再运行 ingest。
+    把结果存成 inbox/<角色>__<提示词>__<网页模型名>.png（图像轨）
+    或 .txt（文本轨，整段回复），再运行 ingest。
     """
     base = out / "manual"
     n = 0
     for ch in cfg["characters"]:
         if jobs_chars and ch not in jobs_chars:
             continue
-        for pid in (prompts or cfg["image_prompts"] + cfg["text_prompts"]):
+        for pid in prompts or cfg["image_prompts"] + cfg["text_prompts"]:
             if pid in P.TWO_ROUNDS:
-                continue           # 两轮的要在同一个对话里接着发，手动通道先不做
+                continue  # 两轮的要在同一个对话里接着发，手动通道先不做
             text, keys = P.build_k(pid, 1, P.SCALE.get(pid, 1))
             d = base / f"{ch}__{pid}"
             d.mkdir(parents=True, exist_ok=True)
@@ -678,8 +802,11 @@ def export_manual(cfg, ins, jobs_chars, prompts, out: Path):
                 Image.open(src).convert("RGB").save(d / f"image{i}.png")
             n += 1
     (out / "inbox").mkdir(exist_ok=True)
-    print(f"准备好 {n} 个复制粘贴包：{base.relative_to(ROOT)}/\n结果放进 {(out / 'inbox').relative_to(ROOT)}/，"
-          "文件名 <角色>__<提示词>__<模型名>.png 或 .txt，然后运行 ingest。")
+    print(
+        f"准备好 {n} 个复制粘贴包：{base.relative_to(ROOT)}/\n"
+        f"结果放进 {(out / 'inbox').relative_to(ROOT)}/，"
+        "文件名 <角色>__<提示词>__<模型名>.png 或 .txt，然后运行 ingest。"
+    )
 
 
 def ingest(out: Path, phase: str):
@@ -698,14 +825,27 @@ def ingest(out: Path, phase: str):
         kind = P.OUTPUT[pid]
         raw = f.read_text(encoding="utf-8") if f.suffix == ".txt" else Image.open(f)
         _, qc = _save_outputs(out, slug, kind, raw, P.SCALE.get(pid, 1))
-        rec = {"ts": datetime.now(timezone.utc).isoformat(timespec="seconds"), "phase": phase, "job": slug,
-               "char": ch, "prompt": pid, "model": f"manual/{model}", "track": P.TRACK[pid], "round": 1,
-               "status": "ok" if qc.get("ok") else "convert_fail", "usage": {"cost": 0.0, "manual": True},
-               "charged": 0.0, "latency_s": 0.0, "qc": qc}
+        rec = {
+            "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+            "phase": phase,
+            "job": slug,
+            "char": ch,
+            "prompt": pid,
+            "model": f"manual/{model}",
+            "track": P.TRACK[pid],
+            "round": 1,
+            "status": "ok" if qc.get("ok") else "convert_fail",
+            "usage": {"cost": 0.0, "manual": True},
+            "charged": 0.0,
+            "latency_s": 0.0,
+            "qc": qc,
+        }
         with (out / "log.jsonl").open("a", encoding="utf-8") as fh:
             fh.write(json.dumps(rec, ensure_ascii=False) + "\n")
-        (out / f"{slug}.done.json").write_text(json.dumps({"final": rec["status"], "records": [rec]},
-                                                          ensure_ascii=False, indent=1), encoding="utf-8")
+        (out / f"{slug}.done.json").write_text(
+            json.dumps({"final": rec["status"], "records": [rec]}, ensure_ascii=False, indent=1),
+            encoding="utf-8",
+        )
         n += 1
         print(f"{rec['status']:<13} {slug}")
     print(f"入账 {n} 个手动结果。")
@@ -714,7 +854,7 @@ def ingest(out: Path, phase: str):
 def reconvert(out: Path):
     n = 0
     for p in sorted(out.glob("*.done.json")):
-        slug = p.name[:-len(".done.json")]
+        slug = p.name[: -len(".done.json")]
         pid = slug.split("__")[1]
         kind = P.OUTPUT[pid]
         for stem in (slug, slug + "__r1"):
@@ -722,7 +862,9 @@ def reconvert(out: Path):
             if src.exists():
                 raw = src.read_text(encoding="utf-8") if kind == "json" else Image.open(src)
                 _, qc = _save_outputs(out, stem, kind, raw, P.SCALE.get(pid, 1))
-                (out / f"{stem}.qc.json").write_text(json.dumps(qc, ensure_ascii=False), encoding="utf-8")
+                (out / f"{stem}.qc.json").write_text(
+                    json.dumps(qc, ensure_ascii=False), encoding="utf-8"
+                )
                 n += 1
     print(f"重新转换 {n} 个输出（质检结果写在 *.qc.json，原日志不改）。")
     return 0
