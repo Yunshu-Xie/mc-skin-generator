@@ -30,6 +30,20 @@ BOXES = [
     ("leg_R", -4, 0, 0, 12, -2, 2, 0, 16),
     ("leg_L", 0, 4, 0, 12, -2, 2, 16, 48),
 ]
+
+# slim（Alex）体型：手臂 3 像素宽，UV 布局按 w=3 排，其余与 classic 相同
+BOXES_SLIM = [
+    b if not b[0].startswith("arm") else (b[0], *((-7, -4) if b[0] == "arm_R" else (4, 7)), *b[3:])
+    for b in BOXES
+]
+
+
+def boxes_for(model: str = "classic") -> list:
+    if model not in ("classic", "slim"):
+        raise ValueError(model)
+    return BOXES_SLIM if model == "slim" else BOXES
+
+
 FACES = ["right", "left", "bottom", "top", "back", "front"]  # 轴 0/1/2 × 负/正
 SHADE = {"front": 0.94, "back": 0.94, "right": 0.8, "left": 0.8, "top": 1.0, "bottom": 0.7}
 
@@ -55,7 +69,7 @@ def _basis(yaw: float, pitch: float, back: bool):
     return f, r, u
 
 
-def raycast(cam: Camera, back: bool, s: int = 1):
+def raycast(cam: Camera, back: bool, s: int = 1, boxes: list | None = None):
     """返回 (H,W) 的 box 编号（-1 = 背景）、face 编号、皮肤坐标 (tu, tv)（s 倍分辨率，整数）、
     以及格子内的小数位置 (fu, fv)∈[0,1)，用于只取格子中心的像素。"""
     f, r, u = _basis(cam.yaw, cam.pitch, back)
@@ -73,7 +87,8 @@ def raycast(cam: Camera, back: bool, s: int = 1):
     hit = np.zeros((cam.H, cam.W, 3))
     with np.errstate(divide="ignore", invalid="ignore"):
         inv = 1.0 / f
-    for b, (_n, x0, x1, y0, y1, z0, z1, _U, _V) in enumerate(BOXES):
+    boxes = BOXES if boxes is None else boxes
+    for b, (_n, x0, x1, y0, y1, z0, z1, _U, _V) in enumerate(boxes):
         lo, hi = np.array([x0, y0, z0], float), np.array([x1, y1, z1], float)
         t0 = (lo - o) * inv
         t1 = (hi - o) * inv
@@ -89,7 +104,7 @@ def raycast(cam: Camera, back: bool, s: int = 1):
         hit[ok] = (o + tn[..., None] * f)[ok]
     tu = np.full(box_id.shape, -1.0)
     tv = np.full(box_id.shape, -1.0)
-    for b, (_n, x0, x1, y0, y1, z0, z1, U, V) in enumerate(BOXES):
+    for b, (_n, x0, x1, y0, y1, z0, z1, U, V) in enumerate(boxes):
         w, d = x1 - x0, z1 - z0
         x, y, z = hit[..., 0], hit[..., 1], hit[..., 2]
         m = box_id == b
@@ -114,10 +129,12 @@ def raycast(cam: Camera, back: bool, s: int = 1):
 class Rig:
     """缓存两格的 ID 图。所有渲染、逆映射都基于它。"""
 
-    def __init__(self, s: int = 1, cam: Camera | None = None, gap: int = 0):
+    def __init__(self, s: int = 1, cam: Camera | None = None, gap: int = 0, model: str = "classic"):
         self.s = s
         self.cam = cam or Camera()
-        self.panels = [raycast(self.cam, back, s) for back in (False, True)]
+        self.model = model
+        self.boxes = boxes_for(model)
+        self.panels = [raycast(self.cam, back, s, self.boxes) for back in (False, True)]
 
     @property
     def size(self):
@@ -183,13 +200,18 @@ if __name__ == "__main__":
     # 生成 R1 用的模板与示例图：
     #   python -m tools.xmodel.render3d template prompts/v1/template_render.png
     #   python -m tools.xmodel.render3d example <示例皮肤.png> <输出.png>
+    #   加 --slim：用 slim（手臂 3 像素宽）体型
     import sys
 
-    cmd, *args = sys.argv[1:]
-    rig = Rig(s=1)
+    argv = sys.argv[1:]
+    model = "slim" if "--slim" in argv else "classic"
+    cmd, *args = [x for x in argv if x != "--slim"]
+    rig = Rig(s=1, model=model)
     if cmd == "template":
         rig.render(None, blank=(226, 226, 232), grid=True).save(args[0])
     elif cmd == "example":
         rig.render(Image.open(args[0])).save(args[1])
     else:
-        raise SystemExit("用法：template <out.png> | example <skin.png> <out.png>")
+        raise SystemExit(
+            "用法：template <out.png> | example <skin.png> <out.png>   （加 --slim 用细手臂体型）"
+        )

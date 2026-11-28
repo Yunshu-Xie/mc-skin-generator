@@ -39,6 +39,7 @@ python3 tools/compare.py photo.jpg --ai     # 走真实 vision 调用
 # 生图模型路线（需要 .env 里的 OPENROUTER_API_KEY）
 python3 -m tools.xmodel.run plan --config prompts/v1/xmodel_render.json   # 只估价，不调用
 python3 -m tools.xmodel.run run  --config prompts/v1/xmodel_render.json --yes
+python3 -m tools.xmodel.run reconvert --config prompts/v1/xmodel_render.json --skin-scale 1  # 改出 64×64
 pytest tests/test_xmodel_render3d.py -v                                  # 渲染↔皮肤往返测试
 
 # Lint
@@ -71,6 +72,9 @@ ruff check . && ruff format .
 - **`convert.py`** — 四视图、展开图、JSON 的转换器与 `seam_score`；`convert()` 按类型分派
 - **`layout.py`** — 四视图 / 展开图模板与示例图的生成
 - **`run.py`** — 实验驱动：估价（`plan`）、并行调用、预算上限、拒绝记录（内容审核拒绝记为 `refused`，不重跑）、画廊
+- 3D 渲染路线的皮肤分辨率由配置 `skin_scale`（默认 2 = 128，另存 `*_skin64.png`）或 `--skin-scale` 决定；
+  四视图 / 展开图 / JSON 的分辨率由提示词决定，不受它影响
+- 只有 classic 体型（手臂 4 像素宽），slim 还没做
 - 实验输出写到 `skins/_runs/xmodel/<phase>/`（被 gitignore；参考图版权归原权利人，不进仓库）
 
 ### `app/imaging/` —— 纯图像科学

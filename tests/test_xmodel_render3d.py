@@ -7,10 +7,10 @@ from tools.xmodel.convert3d import _face_regions, convert_render
 from tools.xmodel.render3d import Rig
 
 
-def _random_skin(s: int, seed: int = 0) -> Image.Image:
+def _random_skin(s: int, seed: int = 0, model: str = "classic") -> Image.Image:
     rng = np.random.default_rng(seed)
     a = np.zeros((64 * s, 64 * s, 4), np.uint8)
-    for faces in _face_regions(s).values():
+    for faces in _face_regions(s, model).values():
         for x, y, w, h in faces.values():
             # 2×2（s=1）/ 4×4（s=2）的色块，避免相邻格同色太多也避免纯噪声
             blk = rng.integers(20, 230, size=(h // s + 1, w // s + 1, 3), dtype=np.uint8)
@@ -77,3 +77,35 @@ def test_partially_hidden_faces_are_filled_from_their_own_face():
             assert err <= 12, (part, name, err)
             checked += 1
     assert checked >= 4  # 身体正/背面、手臂、腿侧面都有部分被挡住的情况
+
+
+def test_render_outputs_128_with_64_companion(tmp_path):
+    """3D 渲染路线：默认存 128 皮肤并附带 64 版；skin_scale=1 时主皮肤就是 64。"""
+    from tools.xmodel import run
+
+    skin = _random_skin(2)
+    raw = Rig(s=2).render(skin)
+    s128, _ = run._save_outputs(tmp_path, "a", "render", raw, 2)
+    assert s128.size == (128, 128)
+    assert Image.open(tmp_path / "a_skin64.png").size == (64, 64)
+    s64, _ = run._save_outputs(tmp_path, "b", "render", raw, 1)
+    assert s64.size == (64, 64)
+    assert not (tmp_path / "b_skin64.png").exists()
+    assert run.skin_scale({"skin_scale": 1}, "R1") == 1
+    assert run.skin_scale({}, "R1") == 2
+    assert run.skin_scale({"skin_scale": 1}, "S1A") == 2  # 四视图的倍数由提示词决定，不受影响
+
+
+def test_roundtrip_slim():
+    """slim 体型（手臂 3 像素宽）：渲染再转回，可见格子全部还原；手臂多出的那一列保持透明。"""
+    for s in (1, 2):
+        rig = Rig(s=s, model="slim")
+        skin = _random_skin(s, model="slim")
+        out, qc, known = convert_render(rig.render(skin), rig)
+        a = np.array(skin).astype(int)
+        b = np.array(out).astype(int)
+        vis = known & (a[..., 3] > 0)
+        assert qc["iou_min"] > 0.97
+        assert (np.abs(a[..., :3] - b[..., :3]).max(-1) > 12)[vis].mean() <= 0.01
+        # slim 右臂背面右边那一列（64 坐标 x=54..55, y=20..31）不属于任何面，必须透明
+        assert (b[20 * s : 32 * s, 54 * s : 56 * s, 3] == 0).all()

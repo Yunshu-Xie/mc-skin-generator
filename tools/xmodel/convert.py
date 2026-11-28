@@ -536,7 +536,7 @@ def convert_json(text: str, k: int = 1) -> tuple[Image.Image | None, dict]:
     return skin, qc
 
 
-def convert(kind: str, data, k: int = 1) -> tuple[Image.Image | None, dict]:
+def convert(kind: str, data, k: int = 1, model: str = "classic") -> tuple[Image.Image | None, dict]:
     if kind == "json":
         return convert_json(data, k)
     if kind == "sheet":
@@ -546,7 +546,7 @@ def convert(kind: str, data, k: int = 1) -> tuple[Image.Image | None, dict]:
     if kind == "render":
         from .convert3d import convert_render_kind
 
-        return convert_render_kind(data, k)
+        return convert_render_kind(data, k, model)
     raise ValueError(kind)
 
 
