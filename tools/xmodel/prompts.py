@@ -547,3 +547,26 @@ TRACK.update({"R1": "image"})
 OUTPUT.update({"R1": "render"})
 SCALE.update({"R1": 2})
 _S1_TABLE["R1"] = (R1, STD_IMAGES_R1)
+
+
+# ---------------------------------------------------------------- slim 体型 R1S（2026-11-28）
+# 与 R1 同一流程，只换成 slim（Alex，手臂 3 像素宽）体型的模板和示例。示例换成开源 3D 皮肤预览库
+# skinview3d（MIT）里的一张 slim 初音未来皮肤，Image 4 是初音官方插画（Piapro Character License，
+# 允许非商业使用）。提示词只改三处：说明模板是 slim 体型、示例不再是马里奥、示例同样是细手臂。
+STD_IMAGES_R1S = ["ref", "template_render_slim", "example_render_slim", "example_art_slim"]
+R1S = R1.replace(
+    "Image 2 is a fixed 3D render of the Minecraft player model,",
+    "Image 2 is a fixed 3D render of the slim Minecraft player model (thin arms, 3 pixels wide),",
+).replace(
+    "Image 3 is an example: Mario's skin rendered in exactly this way, made from the art in\n"
+    "Image 4.",
+    "Image 3 is an example: a character's skin rendered in exactly this way, also with thin\n"
+    "arms, made from the art in Image 4.",
+)
+assert R1S != R1 and "Mario" not in R1S
+
+SKIN_MODEL: dict[str, str] = {"R1S": "slim"}
+TRACK.update({"R1S": "image"})
+OUTPUT.update({"R1S": "render"})
+SCALE.update({"R1S": 2})
+_S1_TABLE["R1S"] = (R1S, STD_IMAGES_R1S)

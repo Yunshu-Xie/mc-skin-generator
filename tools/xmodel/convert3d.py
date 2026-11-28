@@ -14,7 +14,7 @@ from __future__ import annotations
 import numpy as np
 from PIL import Image
 
-from .render3d import BOXES, FACES, SHADE, Rig
+from .render3d import FACES, SHADE, Rig, boxes_for
 
 WHITE_T = 247  # 三通道都 ≥ 这个值算背景
 
@@ -94,10 +94,10 @@ def _align(tmask: np.ndarray, gmask: np.ndarray):
     return best[1], best[0]
 
 
-def _face_regions(s: int):
+def _face_regions(s: int, model: str = "classic"):
     """每个盒子每个面在皮肤上的矩形 (x, y, w, h)，s 倍分辨率。"""
     out = {}
-    for n, x0, x1, y0, y1, z0, z1, U, V in BOXES:
+    for n, x0, x1, y0, y1, z0, z1, U, V in boxes_for(model):
         w, h, d = x1 - x0, y1 - y0, z1 - z0
         r = {
             "top": (U + d, V, w, d),
@@ -111,12 +111,12 @@ def _face_regions(s: int):
     return out
 
 
-def fill_hidden(skin: np.ndarray, known: np.ndarray, s: int) -> np.ndarray:
+def fill_hidden(skin: np.ndarray, known: np.ndarray, s: int, model: str = "classic") -> np.ndarray:
     """看不见的格子。部分被挡住的面：从同一面最近的已知格子补。整面看不见的：
     侧面按"前半取正面边缘列、后半取背面边缘列"，底面取正面最底行，顶面取正面最顶行。"""
     a = skin.copy()
     known = known.copy()
-    reg = _face_regions(s)
+    reg = _face_regions(s, model)
     # 先补"部分被挡住"的面：只要这个面上有看得见的格子，缺的格子就从同一面最近的
     # 已知格子取色（逐圈向外扩）。典型的是身体正面最上面一排——头比身体厚，
     # 在固定机位下会挡住它；不补的话这一排是黑的，游戏里看就是脖子上一道黑线。
@@ -221,33 +221,33 @@ def convert_render(img: Image.Image, rig: Rig, shade: bool = True):
         known[v, u] = True
     # 所有身体格子（含看不见的）都要不透明
     body = np.zeros((N, N), bool)
-    for faces in _face_regions(s).values():
+    for faces in _face_regions(s, rig.model).values():
         for x, y, w, h in faces.values():
             body[y : y + h, x : x + w] = True
     qc["visible_frac"] = round(float(known[body].mean()), 3)
-    skin = fill_hidden(skin, known, s)
+    skin = fill_hidden(skin, known, s, rig.model)
     skin[body, 3] = 255
     qc["iou_min"] = min(p["iou"] for p in qc["panels"])
     return Image.fromarray(skin), qc, known
 
 
-_RIGS: dict[int, Rig] = {}
+_RIGS: dict[tuple[int, str], Rig] = {}
 IOU_OK = 0.85  # 两格剪影与模板的重合度都 ≥ 这个值，才算"按模板画了"
 
 
-def get_rig(s: int) -> Rig:
-    if s not in _RIGS:
-        _RIGS[s] = Rig(s=s)
-    return _RIGS[s]
+def get_rig(s: int, model: str = "classic") -> Rig:
+    if (s, model) not in _RIGS:
+        _RIGS[(s, model)] = Rig(s=s, model=model)
+    return _RIGS[(s, model)]
 
 
-def convert_render_kind(img: Image.Image, s: int = 1):
+def convert_render_kind(img: Image.Image, s: int = 1, model: str = "classic"):
     """run.py 用：返回 (皮肤, qc)；qc["ok"] = 两格剪影都对得上模板。"""
-    skin, qc, _known = convert_render(img, get_rig(s))
-    qc.update({"kind": "render", "scale": s, "ok": qc["iou_min"] >= IOU_OK})
+    skin, qc, _known = convert_render(img, get_rig(s, model))
+    qc.update({"kind": "render", "scale": s, "model": model, "ok": qc["iou_min"] >= IOU_OK})
     return skin, qc
 
 
-def preview(skin: Image.Image) -> Image.Image:
+def preview(skin: Image.Image, model: str = "classic") -> Image.Image:
     """转换出的皮肤按同一机位重新渲染，和模型原图并排对比用。"""
-    return get_rig(skin.size[0] // 64).render(skin)
+    return get_rig(skin.size[0] // 64, model).render(skin)

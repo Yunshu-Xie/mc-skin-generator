@@ -7,10 +7,10 @@ from tools.xmodel.convert3d import _face_regions, convert_render
 from tools.xmodel.render3d import Rig
 
 
-def _random_skin(s: int, seed: int = 0) -> Image.Image:
+def _random_skin(s: int, seed: int = 0, model: str = "classic") -> Image.Image:
     rng = np.random.default_rng(seed)
     a = np.zeros((64 * s, 64 * s, 4), np.uint8)
-    for faces in _face_regions(s).values():
+    for faces in _face_regions(s, model).values():
         for x, y, w, h in faces.values():
             # 2×2（s=1）/ 4×4（s=2）的色块，避免相邻格同色太多也避免纯噪声
             blk = rng.integers(20, 230, size=(h // s + 1, w // s + 1, 3), dtype=np.uint8)
@@ -94,3 +94,18 @@ def test_render_outputs_128_with_64_companion(tmp_path):
     assert run.skin_scale({"skin_scale": 1}, "R1") == 1
     assert run.skin_scale({}, "R1") == 2
     assert run.skin_scale({"skin_scale": 1}, "S1A") == 2  # 四视图的倍数由提示词决定，不受影响
+
+
+def test_roundtrip_slim():
+    """slim 体型（手臂 3 像素宽）：渲染再转回，可见格子全部还原；手臂多出的那一列保持透明。"""
+    for s in (1, 2):
+        rig = Rig(s=s, model="slim")
+        skin = _random_skin(s, model="slim")
+        out, qc, known = convert_render(rig.render(skin), rig)
+        a = np.array(skin).astype(int)
+        b = np.array(out).astype(int)
+        vis = known & (a[..., 3] > 0)
+        assert qc["iou_min"] > 0.97
+        assert (np.abs(a[..., :3] - b[..., :3]).max(-1) > 12)[vis].mean() <= 0.01
+        # slim 右臂背面右边那一列（64 坐标 x=54..55, y=20..31）不属于任何面，必须透明
+        assert (b[20 * s : 32 * s, 54 * s : 56 * s, 3] == 0).all()

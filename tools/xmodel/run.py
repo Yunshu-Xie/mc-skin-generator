@@ -452,8 +452,13 @@ def skin_scale(cfg: dict, pid: str) -> int:
     return k
 
 
+def skin_model(pid: str) -> str:
+    """皮肤体型：classic（手臂 4 像素）或 slim（3 像素），由提示词对应的模板决定。"""
+    return P.SKIN_MODEL.get(pid, "classic")
+
+
 def _save_outputs(
-    out: Path, stem: str, kind: str, raw, k: int = 1
+    out: Path, stem: str, kind: str, raw, k: int = 1, model: str = "classic"
 ) -> tuple[Image.Image | None, dict]:
     """保存模型原始输出、转换出的皮肤、皮肤画回的预览。
 
@@ -463,15 +468,15 @@ def _save_outputs(
         (out / f"{stem}.txt").write_text(raw, encoding="utf-8")
     else:
         raw.save(out / f"{stem}.png")
-    skin, qc = C.convert(kind, raw, k)
+    skin, qc = C.convert(kind, raw, k, model)
     if skin is not None:
         skin.save(out / f"{stem}_skin.png")
         if kind == "render":
             from .convert3d import preview
 
-            preview(skin).save(out / f"{stem}_sheet.png")
+            preview(skin, model).save(out / f"{stem}_sheet.png")
             if k != 1:
-                skin64, _ = C.convert(kind, raw, 1)
+                skin64, _ = C.convert(kind, raw, 1, model)
                 skin64.save(out / f"{stem}_skin64.png")
         else:
             L.render_sheet(skin).save(out / f"{stem}_sheet.png")
@@ -537,7 +542,12 @@ def run_job(job: Job, client, cfg: dict, ins: dict, out: Path, ledger: Ledger, p
             final = "no_output"
         else:
             skin, qc = _save_outputs(
-                out, job.slug + ("__r1" if job.calls == 2 else ""), kind, raw, sk
+                out,
+                job.slug + ("__r1" if job.calls == 2 else ""),
+                kind,
+                raw,
+                sk,
+                skin_model(job.pid),
             )
             recs.append(rec(1, "ok" if qc.get("ok") else "convert_fail", usage, qc, t=t1 - t0))
             final = recs[-1]["status"]
@@ -572,7 +582,7 @@ def run_job(job: Job, client, cfg: dict, ins: dict, out: Path, ledger: Ledger, p
                         recs.append(rec(2, "no_output", usage2, t=t2 - t1))
                         final = "no_output"
                     else:
-                        _, qc2 = _save_outputs(out, job.slug, kind, raw2, sk)
+                        _, qc2 = _save_outputs(out, job.slug, kind, raw2, sk, skin_model(job.pid))
                         recs.append(
                             rec(
                                 2, "ok" if qc2.get("ok") else "convert_fail", usage2, qc2, t=t2 - t1
@@ -851,7 +861,7 @@ def ingest(out: Path, phase: str, cfg: dict):
             continue
         kind = P.OUTPUT[pid]
         raw = f.read_text(encoding="utf-8") if f.suffix == ".txt" else Image.open(f)
-        _, qc = _save_outputs(out, slug, kind, raw, skin_scale(cfg, pid))
+        _, qc = _save_outputs(out, slug, kind, raw, skin_scale(cfg, pid), skin_model(pid))
         rec = {
             "ts": datetime.now(timezone.utc).isoformat(timespec="seconds"),
             "phase": phase,
@@ -888,7 +898,7 @@ def reconvert(out: Path, cfg: dict):
             src = out / (stem + (".txt" if kind == "json" else ".png"))
             if src.exists():
                 raw = src.read_text(encoding="utf-8") if kind == "json" else Image.open(src)
-                _, qc = _save_outputs(out, stem, kind, raw, skin_scale(cfg, pid))
+                _, qc = _save_outputs(out, stem, kind, raw, skin_scale(cfg, pid), skin_model(pid))
                 (out / f"{stem}.qc.json").write_text(
                     json.dumps(qc, ensure_ascii=False), encoding="utf-8"
                 )
